@@ -139,7 +139,7 @@ export default () => {
   const lineRef = useRef({ line: 0, prevLine: 0 })
   const isFirstSetLrc = useRef(true)
   const scrollInfoRef = useRef<NativeSyntheticEvent<NativeScrollEvent>['nativeEvent'] | null>(null)
-  const listLayoutInfoRef = useRef<{ spaceHeight: number, lineHeights: number[] }>({ spaceHeight: 0, lineHeights: [] })
+  const listLayoutInfoRef = useRef<{ spaceHeight: number, lineHeights: number[], viewportHeight: number }>({ spaceHeight: 0, lineHeights: [], viewportHeight: 0 })
   const scrollCancelRef = useRef<(() => void) | null>(null)
   const isShowLyricProgressSetting = useSettingValue('playDetail.isShowLyricProgressSetting')
   // useLock()
@@ -156,14 +156,41 @@ export default () => {
 
   // const imgWidth = useMemo(() => layout.width * 0.75, [layout.width])
 
+  // 🎬 构造初始 scrollInfo：FlatList 初始渲染不会触发 onScroll，scrollInfoRef 会是 null，
+  //    导致 getLineOffset / handleScrollToActive 全部失效 —— 这正是"歌词卡住必须手动滑一下才显示"的根因
+  const ensureScrollInfo = useCallback(() => {
+    const info = listLayoutInfoRef.current
+    if (!info.viewportHeight) return
+    let contentHeight = info.spaceHeight * 2
+    for (const h of info.lineHeights) contentHeight += h || 0
+    if (!scrollInfoRef.current) {
+      scrollInfoRef.current = {
+        contentOffset: { x: 0, y: 0 },
+        contentSize: { width: 0, height: contentHeight },
+        layoutMeasurement: { width: 0, height: info.viewportHeight },
+      } as NativeSyntheticEvent<NativeScrollEvent>['nativeEvent']
+    } else {
+      // 已有真实 onScroll 数据时只刷新 contentSize，不覆盖真实 contentOffset / layoutMeasurement
+      scrollInfoRef.current.contentSize = { width: scrollInfoRef.current.contentSize.width, height: contentHeight }
+    }
+  }, [])
+
+  // 🎬 容器布局时记录视口高度并初始化 scrollInfo
+  const handleContainerLayout = useCallback(({ nativeEvent }: LayoutChangeEvent) => {
+    listLayoutInfoRef.current.viewportHeight = nativeEvent.layout.height
+    ensureScrollInfo()
+  }, [ensureScrollInfo])
+
   // 🎬 计算某行居中时对应的滚动 offset（行顶 + 半行高 - 视口 42%）
   const getLineOffset = useCallback((index: number): number | null => {
-    if (index < 0 || !scrollInfoRef.current) return null
+    if (index < 0) return null
+    ensureScrollInfo()
+    if (!scrollInfoRef.current) return null
     let offset = listLayoutInfoRef.current.spaceHeight
     for (let i = 0; i < index; i++) offset += listLayoutInfoRef.current.lineHeights[i] ?? 0
     offset += (listLayoutInfoRef.current.lineHeights[index] ?? 0) / 2
     return offset - scrollInfoRef.current.layoutMeasurement.height * 0.42
-  }, [])
+  }, [ensureScrollInfo])
 
   // 🎬 定位到活动行（换行/换歌/拖动结束后/跳转）
   // 注意：这里不主动 cancel 上一次滚动 —— 让 scroll.ts 的 lx_scrollNextParams 无缝衔接生效
@@ -293,12 +320,14 @@ export default () => {
   const handleLineLayout = useCallback<LineProps['onLayout']>((lineNum, height) => {
     listLayoutInfoRef.current.lineHeights[lineNum] = height
     playLineRef.current?.updateLayoutInfo(listLayoutInfoRef.current)
-  }, [])
+    ensureScrollInfo()
+  }, [ensureScrollInfo])
 
   const handleSpaceLayout = useCallback(({ nativeEvent }: LayoutChangeEvent) => {
     listLayoutInfoRef.current.spaceHeight = nativeEvent.layout.height
     playLineRef.current?.updateLayoutInfo(listLayoutInfoRef.current)
-  }, [])
+    ensureScrollInfo()
+  }, [ensureScrollInfo])
 
   const handlePlayLine = useCallback((time: number) => {
     playLineRef.current?.setVisible(false)
@@ -327,6 +356,7 @@ export default () => {
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={spaceComponent}
         ListFooterComponent={spaceComponent}
+        onLayout={handleContainerLayout}
         onScrollBeginDrag={handleScrollBeginDrag}
         onScrollEndDrag={onScrollEndDrag}
         fadingEdgeLength={100}
