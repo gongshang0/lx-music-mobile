@@ -249,6 +249,13 @@ export default () => {
           handleScrollToActive()
         }, 100)
       } else {
+        // 🎬 切歌时重置滚动暂停标记（对齐电脑版）：否则手动滑过之后，
+        //    isPauseScrollRef 会一直是 true，导致换行时 line effect 直接 return，歌词卡住必须手动滑
+        isPauseScrollRef.current = false
+        if (scrollTimoutRef.current) {
+          clearTimeout(scrollTimoutRef.current)
+          scrollTimoutRef.current = null
+        }
         if (delayScrollTimeout.current) clearTimeout(delayScrollTimeout.current)
         delayScrollTimeout.current = setTimeout(() => {
           handleScrollToActive(0)
