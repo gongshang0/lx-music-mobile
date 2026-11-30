@@ -61,7 +61,7 @@ const LrcLine = memo(({ line, lineNum, activeLine, progress, posMs, onLayout }: 
         <KaraokeText
           text={line.text}
           progress={Math.max(0, progress)}
-          posMs={karaokePosMs}
+          posMs={Math.max(0, posMs)}
           lineTime={line.time}
           activeColor={activeColor}
           inactiveColor={theme['c-350']}
