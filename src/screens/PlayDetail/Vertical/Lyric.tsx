@@ -66,13 +66,15 @@ const LrcLine = memo(({ line, lineNum, activeLine, progress, onLayout }: LinePro
   const theme = useTheme()
   const lrcFontSize = useSettingValue('playDetail.vertical.style.lrcFontSize')
   const textAlign = useSettingValue('playDetail.style.align')
+  const customColor = useSettingValue('playDetail.style.lrcColor')
+  const activeColor = customColor || theme['c-primary']
   const size = lrcFontSize / 10
   const lineHeight = setSpText(size) * 1.3
 
   const colors = useMemo(() => {
     const active = activeLine == lineNum
     return active ? [
-      theme['c-primary'],
+      activeColor,
       theme['c-primary-alpha-200'],
       1,
     ] as const : [
@@ -80,7 +82,7 @@ const LrcLine = memo(({ line, lineNum, activeLine, progress, onLayout }: LinePro
       theme['c-300'],
       0.6,
     ] as const
-  }, [activeLine, lineNum, theme])
+  }, [activeLine, lineNum, theme, activeColor])
 
   const handleLayout = ({ nativeEvent }: LayoutChangeEvent) => {
     onLayout(lineNum, nativeEvent.layout.height, nativeEvent.layout.width)
@@ -96,7 +98,7 @@ const LrcLine = memo(({ line, lineNum, activeLine, progress, onLayout }: LinePro
         <KaraokeText
           text={line.text}
           progress={Math.max(0, progress)}
-          activeColor={theme['c-primary']}
+          activeColor={activeColor}
           inactiveColor={theme['c-350']}
           size={size}
           lineHeight={lineHeight}

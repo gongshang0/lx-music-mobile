@@ -217,6 +217,11 @@ declare global {
       'playDetail.style.align': 'center' | 'left' | 'right'
 
       /**
+       * 播放详情页-歌词高亮颜色（空字符串 = 跟随主题色）
+       */
+      'playDetail.style.lrcColor': string
+
+      /**
        * 竖屏歌词字体大小
        */
       'playDetail.vertical.style.lrcFontSize': number

@@ -23,19 +23,22 @@ interface LineProps {
   lineNum: number
   activeLine: number
   progress: number
+  posMs: number
   onLayout: (lineNum: number, height: number, width: number) => void
 }
-const LrcLine = memo(({ line, lineNum, activeLine, progress, onLayout }: LineProps) => {
+const LrcLine = memo(({ line, lineNum, activeLine, progress, posMs, onLayout }: LineProps) => {
   const theme = useTheme()
   const lrcFontSize = useSettingValue('playDetail.horizontal.style.lrcFontSize')
   const textAlign = useSettingValue('playDetail.style.align')
+  const customColor = useSettingValue('playDetail.style.lrcColor')
+  const activeColor = customColor || theme['c-primary']
   const size = lrcFontSize / 10
   const lineHeight = setSpText(size) * 1.3
 
   const colors = useMemo(() => {
     const active = activeLine == lineNum
     return active ? [
-      theme['c-primary'],
+      activeColor,
       theme['c-primary-alpha-200'],
       1,
     ] as const : [
@@ -43,7 +46,7 @@ const LrcLine = memo(({ line, lineNum, activeLine, progress, onLayout }: LinePro
       theme['c-300'],
       0.6,
     ] as const
-  }, [activeLine, lineNum, theme])
+  }, [activeLine, lineNum, theme, activeColor])
 
   const handleLayout = ({ nativeEvent }: LayoutChangeEvent) => {
     onLayout(lineNum, nativeEvent.layout.height, nativeEvent.layout.width)
@@ -58,7 +61,9 @@ const LrcLine = memo(({ line, lineNum, activeLine, progress, onLayout }: LinePro
         <KaraokeText
           text={line.text}
           progress={Math.max(0, progress)}
-          activeColor={theme['c-primary']}
+          posMs={karaokePosMs}
+          lineTime={line.time}
+          activeColor={activeColor}
           inactiveColor={theme['c-350']}
           size={size}
           lineHeight={lineHeight}
@@ -92,7 +97,7 @@ const wait = async() => new Promise(resolve => setTimeout(resolve, 100))
 export default () => {
   const lyricLines = useLrcSet()
   const { line } = useLrcPlay()
-  const karaokeProgress = useKaraokeProgress(lyricLines, line)
+  const { progress: karaokeProgress, posMs: karaokePosMs } = useKaraokeProgress(lyricLines, line)
   const flatListRef = useRef<FlatList>(null)
   const playLineRef = useRef<PlayLineType>(null)
   const isPauseScrollRef = useRef(true)
@@ -275,7 +280,7 @@ export default () => {
 
   const renderItem: FlatListType['renderItem'] = ({ item, index }) => {
     return (
-      <LrcLine line={item} lineNum={index} activeLine={line} progress={karaokeProgress} onLayout={handleLineLayout} />
+      <LrcLine line={item} lineNum={index} activeLine={line} progress={karaokeProgress} posMs={karaokePosMs} onLayout={handleLineLayout} />
     )
   }
   const getkey: FlatListType['keyExtractor'] = (item, index) => `${index}${item.text}`
