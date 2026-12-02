@@ -12,7 +12,9 @@ import {
   KeyboardAvoidingView,
   Platform,
   Linking,
+  ScrollView,
 } from 'react-native'
+import LinearGradient from 'react-native-linear-gradient'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { importUserApi, setUserApi, removeUserApi } from '@/core/userApi'
 import { updateSetting } from '@/core/common'
@@ -50,6 +52,11 @@ const SOURCE_KEY_B64 = 'KKFuyGf5ncF6UQaWM8LrrfmKjqQRBoFott4x9pUTulA='
 const SOURCE_AES_MODE = 'AES/CBC/PKCS7Padding'
 
 const REQUEST_TIMEOUT_MS = 8000
+
+// 🎨 激活页配色（深色渐变 + 蓝色强调）
+const CHECK_BG = ['#0B1426', '#162B4D']
+const PAGE_BG = ['#0B1426', '#162B4D', '#0B1426']
+const ACCENT_BG = ['#4DA3FF', '#2D6CDF']
 
 const fetchWithTimeout = async (url: string) => {
   const controller = new AbortController()
@@ -116,6 +123,7 @@ export const AppGuardModal: React.FC = () => {
   const [checking, setChecking] = useState<boolean>(true)
   const [inputToken, setInputToken] = useState<string>('')
   const [verifying, setVerifying] = useState<boolean>(false)
+  const [inputFocused, setInputFocused] = useState<boolean>(false)
 
   // 校验卡密 + 拉取加密音源信封 + 内存解密导入（双线路 × 双域名 降级 + 全链路诊断）
   const verifyAndActivate = async (token: string, showAlert = false): Promise<boolean> => {
@@ -523,11 +531,11 @@ export const AppGuardModal: React.FC = () => {
 
   if (checking) {
     return (
-      <View style={[styles.centerScreen, styles.bgPrimary]}>
-        <StatusBar barStyle="light-content" backgroundColor="#267DFF" translucent />
-        <ActivityIndicator size="large" color="#FFFFFF" />
-        <Text style={styles.loadingText}>正核验设备激活授权...</Text>
-      </View>
+      <LinearGradient colors={CHECK_BG} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.checkScreen}>
+        <StatusBar barStyle="light-content" backgroundColor={CHECK_BG[0]} translucent />
+        <ActivityIndicator size="large" color="#6FB1FF" />
+        <Text style={styles.checkText}>正在核验设备授权…</Text>
+      </LinearGradient>
     )
   }
 
@@ -543,147 +551,271 @@ export const AppGuardModal: React.FC = () => {
         // 🔒 阻止物理返回键关闭门禁
       }}
     >
-      <View style={[styles.maskContainer, styles.bgPrimary]}>
-        <StatusBar barStyle="light-content" backgroundColor="#267DFF" translucent />
+      <LinearGradient colors={PAGE_BG} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.root}>
+        <StatusBar barStyle="light-content" backgroundColor={PAGE_BG[0]} translucent />
+        {/* 柔和光晕，纯装饰 */}
+        <View style={styles.glowTop} pointerEvents="none" />
+        <View style={styles.glowBottom} pointerEvents="none" />
+
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.flex}
         >
-          <View style={styles.card}>
-            <View style={[styles.iconBadge, styles.bgPrimary]}>
-              <Text style={styles.badgeText}>⚡</Text>
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.logo}>
+              <Text style={styles.logoText}>LX</Text>
             </View>
+            <Text style={styles.brand}>洛雪音乐</Text>
+            <Text style={styles.pageTitle}>设备激活</Text>
+            <Text style={styles.pageDesc}>输入授权码，解锁完整音源与无损下载</Text>
 
-            <Text style={styles.title}>设备激活中心</Text>
-            <Text style={styles.subtitle}>请输入有效授权码解锁完整音源权限</Text>
-
-            <View style={styles.inputWrapper}>
-              <TextInput
-                style={styles.input}
-                placeholder="在此粘贴或输入激活授权码"
-                placeholderTextColor="#B6BDCA"
-                value={inputToken}
-                onChangeText={setInputToken}
-                autoCapitalize="none"
-                autoCorrect={false}
-                clearButtonMode="while-editing"
-              />
-            </View>
-
-            <TouchableOpacity
-              style={[styles.buttonWrapper, verifying && styles.buttonDisabled]}
-              onPress={handleVerifySubmit}
-              disabled={verifying}
-              activeOpacity={0.85}
-            >
-              <View style={[styles.button, styles.bgPrimary]}>
-                {verifying ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <Text style={styles.buttonText}>验证激活并进入</Text>
-                )}
+            <View style={styles.card}>
+              <Text style={styles.cardLabel}>激活码</Text>
+              <View style={[styles.inputWrap, inputFocused && styles.inputWrapFocused]}>
+                <TextInput
+                  style={styles.input}
+                  placeholder="粘贴或输入你的授权码"
+                  placeholderTextColor="rgba(255,255,255,0.38)"
+                  value={inputToken}
+                  onChangeText={setInputToken}
+                  onFocus={() => setInputFocused(true)}
+                  onBlur={() => setInputFocused(false)}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  clearButtonMode="while-editing"
+                  selectionColor="#6FB1FF"
+                />
               </View>
-            </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.clearBtn}
-              activeOpacity={0.7}
-              onPress={() => { void clearAuth() }}
-            >
-              <Text style={styles.clearBtnText}>清除已保存卡密</Text>
-            </TouchableOpacity>
-          </View>
+              <TouchableOpacity
+                style={[styles.primaryBtn, verifying && styles.primaryBtnDisabled]}
+                onPress={handleVerifySubmit}
+                disabled={verifying}
+                activeOpacity={0.85}
+              >
+                <LinearGradient
+                  colors={ACCENT_BG}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.primaryBtnInner}
+                >
+                  {verifying ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <Text style={styles.primaryBtnText}>验证并进入</Text>
+                  )}
+                </LinearGradient>
+              </TouchableOpacity>
 
-          <Text style={styles.footerTip}>Cloudflare 高速鉴权网关保护中</Text>
+              <TouchableOpacity
+                style={styles.clearBtn}
+                activeOpacity={0.6}
+                onPress={() => { void clearAuth() }}
+              >
+                <Text style={styles.clearBtnText}>清除已保存卡密</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.features}>
+              {['在线音源', '无损下载', '一卡一机'].map(label => (
+                <View key={label} style={styles.featureItem}>
+                  <View style={styles.featureDot} />
+                  <Text style={styles.featureText}>{label}</Text>
+                </View>
+              ))}
+            </View>
+            <Text style={styles.footer}>Cloudflare 加密鉴权 · 授权信息仅存本机</Text>
+          </ScrollView>
         </KeyboardAvoidingView>
-      </View>
+      </LinearGradient>
     </Modal>
   )
 }
 
 const styles = StyleSheet.create({
-  // 中间层 KeyboardAvoidingView 需要自带居中（外层渐变容器的居中不会传递给它的子元素）
+  checkScreen: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  checkText: {
+    marginTop: 18,
+    fontSize: 14,
+    color: 'rgba(255, 255, 255, 0.72)',
+    letterSpacing: 0.5,
+  },
+  root: {
+    flex: 1,
+    overflow: 'hidden',
+  },
   flex: {
     flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
-  centerScreen: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  bgPrimary: {
-    backgroundColor: '#267DFF',
-  },
-  loadingText: { marginTop: 16, fontSize: 14, color: 'rgba(255, 255, 255, 0.8)' },
-  maskContainer: {
-    flex: 1,
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 26,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 28 : 56,
+    paddingBottom: 32,
+  },
+  glowTop: {
+    position: 'absolute',
+    top: -110,
+    right: -70,
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+    backgroundColor: 'rgba(77, 163, 255, 0.10)',
+  },
+  glowBottom: {
+    position: 'absolute',
+    bottom: -130,
+    left: -90,
+    width: 300,
+    height: 300,
+    borderRadius: 150,
+    backgroundColor: 'rgba(45, 108, 223, 0.10)',
+  },
+  logo: {
+    width: 66,
+    height: 66,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 18,
+    backgroundColor: '#2D6CDF',
+    shadowColor: '#4DA3FF',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.45,
+    shadowRadius: 18,
+    elevation: 10,
+  },
+  logoText: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: 1,
+  },
+  brand: {
+    fontSize: 13,
+    color: 'rgba(255, 255, 255, 0.55)',
+    letterSpacing: 3,
+    marginBottom: 4,
+  },
+  pageTitle: {
+    fontSize: 26,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: 1,
+  },
+  pageDesc: {
+    marginTop: 8,
+    marginBottom: 28,
+    fontSize: 13,
+    color: 'rgba(255, 255, 255, 0.62)',
+    textAlign: 'center',
   },
   card: {
     width: '100%',
-    maxWidth: 360,
-    backgroundColor: '#FFFFFF',
+    maxWidth: 380,
     borderRadius: 22,
-    padding: 28,
-    alignItems: 'center',
-    shadowColor: '#0A2350',
-    shadowOffset: { width: 0, height: 24 },
-    shadowOpacity: 0.35,
-    shadowRadius: 30,
-    elevation: 12,
+    padding: 24,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
   },
-  iconBadge: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 14,
-    shadowColor: '#267DFF',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 6,
+  cardLabel: {
+    fontSize: 12,
+    color: 'rgba(255, 255, 255, 0.62)',
+    marginBottom: 10,
+    marginLeft: 2,
   },
-  badgeText: { fontSize: 24, color: '#FFFFFF' },
-  title: { fontSize: 19, fontWeight: '700', color: '#222A38', marginBottom: 4 },
-  subtitle: { fontSize: 12, color: '#8A93A3', marginBottom: 22, textAlign: 'center' },
-  inputWrapper: { width: '100%', marginBottom: 14 },
+  inputWrap: {
+    width: '100%',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  inputWrapFocused: {
+    borderColor: '#6FB1FF',
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+  },
   input: {
     width: '100%',
-    height: 48,
-    backgroundColor: '#F8F9FC',
-    borderRadius: 12,
+    height: 50,
     paddingHorizontal: 16,
-    color: '#222A38',
+    color: '#FFFFFF',
     fontSize: 14,
-    borderWidth: 1.5,
-    borderColor: '#DDE3EE',
   },
-  buttonWrapper: {
+  primaryBtn: {
     width: '100%',
-    borderRadius: 24,
+    height: 50,
+    marginTop: 20,
+    borderRadius: 14,
     overflow: 'hidden',
-    shadowColor: '#267DFF',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.38,
-    shadowRadius: 12,
-    elevation: 6,
+    shadowColor: '#2D6CDF',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.35,
+    shadowRadius: 14,
+    elevation: 8,
   },
-  buttonDisabled: { opacity: 0.6 },
-  button: {
+  primaryBtnDisabled: { opacity: 0.6 },
+  primaryBtnInner: {
     width: '100%',
-    height: 48,
-    borderRadius: 24,
+    height: 50,
+    borderRadius: 14,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  buttonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700', letterSpacing: 2 },
-  clearBtn: { marginTop: 12, paddingVertical: 8, paddingHorizontal: 16 },
-  clearBtnText: { fontSize: 13, color: '#B6BDCA', textDecorationLine: 'underline' },
-  footerTip: { marginTop: 22, fontSize: 11, color: 'rgba(255, 255, 255, 0.55)' },
+  primaryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: 2,
+  },
+  clearBtn: {
+    alignSelf: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    marginTop: 4,
+  },
+  clearBtnText: {
+    fontSize: 12,
+    color: 'rgba(255, 255, 255, 0.45)',
+  },
+  features: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    marginTop: 26,
+  },
+  featureItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 10,
+    marginVertical: 5,
+  },
+  featureDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: '#6FB1FF',
+    marginRight: 7,
+  },
+  featureText: {
+    fontSize: 11,
+    color: 'rgba(255, 255, 255, 0.55)',
+  },
+  footer: {
+    marginTop: 22,
+    fontSize: 10,
+    color: 'rgba(255, 255, 255, 0.35)',
+    textAlign: 'center',
+  },
 })
