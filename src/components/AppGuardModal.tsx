@@ -24,6 +24,8 @@ const AUTH_INFO_KEY = '@lx_app_auth_info'
 const DEVICE_ID_KEY = '@lx_app_device_id'
 // 💾 免重验窗口凭据：服务端随响应头下发卡密有效期，到期前启动不再联网验证
 const AUTH_VALID_UNTIL_KEY = '@lx_app_auth_valid_until'
+// 🔒 卡密下载权限缓存（服务端 /enc-source 响应头下发，供无权限卡密拦截下载）
+const USER_PERMISSIONS_KEY = '@lx_app_user_permissions'
 // 🔄 音源版本轮询：版本变了才触发重新激活（即使还在免重验窗口内）
 const SOURCE_VER_KEY = '@lx_app_source_ver'
 const SOURCE_VER_CHECK_KEY = '@lx_app_source_ver_check'
@@ -68,10 +70,13 @@ export const clearAuth = async (): Promise<void> => {
       AUTH_VALID_UNTIL_KEY,
       SOURCE_VER_KEY,
       SOURCE_VER_CHECK_KEY,
+      USER_PERMISSIONS_KEY,
     ])
   } catch (e) {
     console.error('清除授权缓存失败:', e)
   }
+  // 🔒 清除授权后立即拒绝下载，防止残留权限绕过
+  global.lx.userPermissions = { allowDownload: false, planType: 'none', expireTime: null }
   // 通知门禁组件重新弹出激活页
   global.app_event.authResetRequested()
 }
@@ -84,6 +89,26 @@ const getDeviceId = async () => {
     await AsyncStorage.setItem(DEVICE_ID_KEY, id)
   }
   return id
+}
+
+// 🔒 从本地缓存恢复卡密下载权限到 global.lx.userPermissions（下载拦截依赖它）
+const restoreUserPermissions = async () => {
+  try {
+    const raw = await AsyncStorage.getItem(USER_PERMISSIONS_KEY)
+    if (raw) {
+      global.lx.userPermissions = JSON.parse(raw)
+      return
+    }
+  } catch { /* 忽略 */ }
+  // 无权限缓存（例如从旧版本升级）：旧的免重验凭据不可信，作废以强制重新激活，
+  // 确保权限值来自服务端响应头，而不是让 VIP 用户被误拦 24 小时
+  try { await AsyncStorage.removeItem(AUTH_VALID_UNTIL_KEY) } catch { /* 忽略 */ }
+  // 无缓存时兜底：保守地禁止下载，避免无权限卡密绕过拦截
+  global.lx.userPermissions = {
+    allowDownload: false,
+    planType: 'unknown',
+    expireTime: null,
+  }
 }
 
 export const AppGuardModal: React.FC = () => {
@@ -102,6 +127,8 @@ export const AppGuardModal: React.FC = () => {
     let line1Fetched = false
     let seenExpiresAt: string | null = null
     let seenSourceVer: string | null = null
+    let seenAllowDownload: boolean | null = null
+    let seenPlanType: string | null = null
     // 🏷️ 每条线路成功导入的条目 ID（用于默认选中与旧条目清理）
     let line1Id: string | null = null
     let line2Id: string | null = null
@@ -132,6 +159,16 @@ export const AppGuardModal: React.FC = () => {
           // 🔄 记录音源版本号（激活完成时同步保存）
           if (!seenSourceVer) {
             try { seenSourceVer = response.headers.get('X-Source-Version') } catch (e) { /* 忽略 */ }
+          }
+          // 🔒 记录下载权限/套餐（服务端 /enc-source 下发，供下载拦截）
+          if (seenAllowDownload == null) {
+            try {
+              const v = response.headers.get('X-Allow-Download')
+              if (v != null) seenAllowDownload = v === '1'
+            } catch (e) { /* 忽略 */ }
+          }
+          if (!seenPlanType) {
+            try { seenPlanType = response.headers.get('X-Plan-Type') } catch (e) { /* 忽略 */ }
           }
 
           const envelopeText = await response.text()
@@ -234,6 +271,14 @@ export const AppGuardModal: React.FC = () => {
         if (seenSourceVer != null) {
           await AsyncStorage.setItem(SOURCE_VER_KEY, seenSourceVer)
         }
+        // 🔒 保存并应用下载权限；默认拒绝（只有服务端明确下发 1 才允许下载）
+        const permissions = {
+          allowDownload: seenAllowDownload === true,
+          planType: seenPlanType || 'unknown',
+          expireTime: Number.isFinite(Date.parse(seenExpiresAt || '')) ? Date.parse(seenExpiresAt) : null,
+        }
+        await AsyncStorage.setItem(USER_PERMISSIONS_KEY, JSON.stringify(permissions))
+        global.lx.userPermissions = permissions
         await AsyncStorage.setItem(SOURCE_VER_CHECK_KEY, String(Date.now() + SOURCE_VER_CHECK_INTERVAL))
       } catch (e) {
         console.error('写入授权缓存失败:', e)
@@ -408,6 +453,8 @@ export const AppGuardModal: React.FC = () => {
   // 启动时读取本地卡密
   useEffect(() => {
     const initCheck = async () => {
+      // 🔒 启动即恢复下载权限（默认拒绝），确保下载拦截在任何情况下都生效
+      await restoreUserPermissions()
       try {
         const savedToken = await AsyncStorage.getItem(AUTH_INFO_KEY)
         const validUntil = await AsyncStorage.getItem(AUTH_VALID_UNTIL_KEY)

@@ -44,8 +44,8 @@ const requestStoragePermission = async (): Promise<boolean> => {
 }
 
 export const handleDownloadSong = async (songUrl: string, songName: string, singer: string, quality?: 'mp3' | 'flac') => {
-  // 🔒 1. 卡密下载权限强拦截
-  if (global.lx?.userPermissions && !global.lx.userPermissions.allowDownload) {
+  // 🔒 1. 卡密下载权限强拦截（默认拒绝：只有明确 allowDownload===true 才放行）
+  if (global.lx?.userPermissions?.allowDownload !== true) {
     Alert.alert(
       '下载受限 🔒',
       '您当前使用的是体验版卡密，暂无离线下载权限。请升级为永久 VIP 卡密解锁高质量无损下载功能！'
