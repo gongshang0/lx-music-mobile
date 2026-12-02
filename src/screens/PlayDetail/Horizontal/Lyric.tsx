@@ -23,10 +23,9 @@ interface LineProps {
   lineNum: number
   activeLine: number
   progress: number
-  posMs: number
   onLayout: (lineNum: number, height: number, width: number) => void
 }
-const LrcLine = memo(({ line, lineNum, activeLine, progress, posMs, onLayout }: LineProps) => {
+const LrcLine = memo(({ line, lineNum, activeLine, progress, onLayout }: LineProps) => {
   const theme = useTheme()
   const lrcFontSize = useSettingValue('playDetail.horizontal.style.lrcFontSize')
   const textAlign = useSettingValue('playDetail.style.align')
@@ -61,7 +60,6 @@ const LrcLine = memo(({ line, lineNum, activeLine, progress, posMs, onLayout }: 
         <KaraokeText
           text={line.text}
           progress={Math.max(0, progress)}
-          posMs={Math.max(0, posMs)}
           lineTime={line.time}
           activeColor={activeColor}
           inactiveColor={theme['c-350']}
@@ -97,7 +95,7 @@ const wait = async() => new Promise(resolve => setTimeout(resolve, 100))
 export default () => {
   const lyricLines = useLrcSet()
   const { line } = useLrcPlay()
-  const { progress: karaokeProgress, posMs: karaokePosMs } = useKaraokeProgress(lyricLines, line)
+  const karaokeProgress = useKaraokeProgress(lyricLines, line)
   const flatListRef = useRef<FlatList>(null)
   const playLineRef = useRef<PlayLineType>(null)
   const isPauseScrollRef = useRef(true)
@@ -106,8 +104,11 @@ export default () => {
   const lineRef = useRef({ line: 0, prevLine: 0 })
   const isFirstSetLrc = useRef(true)
   const scrollInfoRef = useRef<NativeSyntheticEvent<NativeScrollEvent>['nativeEvent'] | null>(null)
-  const listLayoutInfoRef = useRef<{ spaceHeight: number, lineHeights: number[] }>({ spaceHeight: 0, lineHeights: [] })
+  const listLayoutInfoRef = useRef<{ spaceHeight: number, lineHeights: number[], viewportHeight: number }>({ spaceHeight: 0, lineHeights: [], viewportHeight: 0 })
   const scrollCancelRef = useRef<(() => void) | null>(null)
+  // 🎬 逐帧连续滚动（与竖屏歌词一致）
+  const smoothRafRef = useRef<number | null>(null)
+  const smoothElapsedRef = useRef(0)
   const isShowLyricProgressSetting = useSettingValue('playDetail.isShowLyricProgressSetting')
   // useLock()
   // const [imgUrl, setImgUrl] = useState(null)
@@ -122,35 +123,70 @@ export default () => {
   // }, [playMusicInfo])
 
   // const imgWidth = useMemo(() => layout.width * 0.75, [layout.width])
-  const handleScrollToActive = (index = lineRef.current.line) => {
-    if (index < 0) return
-    if (flatListRef.current) {
-      // console.log('handleScrollToActive', index)
-      if (scrollInfoRef.current && lineRef.current.line - lineRef.current.prevLine == 1) {
-        let offset = listLayoutInfoRef.current.spaceHeight
-        for (let line = 0; line < index; line++) {
-          offset += listLayoutInfoRef.current.lineHeights[line]
-        }
-        offset += (listLayoutInfoRef.current.lineHeights[line] ?? 0) / 2
-        try {
-          scrollCancelRef.current = scrollTo(flatListRef.current, scrollInfoRef.current, offset - scrollInfoRef.current.layoutMeasurement.height * 0.42, 600, () => {
-            scrollCancelRef.current = null
-          })
-        } catch {}
-      } else {
-        if (scrollCancelRef.current) {
-          scrollCancelRef.current()
-          scrollCancelRef.current = null
-        }
-        try {
-          flatListRef.current.scrollToIndex({
-            index,
-            animated: true,
-            viewPosition: 0.42,
-          })
-        } catch {}
-      }
+  const getLineOffset = useCallback((index: number): number | null => {
+    if (index < 0) return null
+    const viewportHeight = scrollInfoRef.current?.layoutMeasurement.height || listLayoutInfoRef.current.viewportHeight
+    if (!viewportHeight) return null
+    let offset = listLayoutInfoRef.current.spaceHeight
+    for (let i = 0; i < index; i++) offset += listLayoutInfoRef.current.lineHeights[i] ?? 0
+    offset += (listLayoutInfoRef.current.lineHeights[index] ?? 0) / 2
+    return offset - viewportHeight * 0.42
+  }, [])
+
+  const handleContainerLayout = useCallback(({ nativeEvent }: LayoutChangeEvent) => {
+    listLayoutInfoRef.current.viewportHeight = nativeEvent.layout.height
+  }, [])
+
+  const stopSmoothScroll = useCallback(() => {
+    if (smoothRafRef.current != null) {
+      cancelAnimationFrame(smoothRafRef.current)
+      smoothRafRef.current = null
     }
+  }, [])
+
+  const startSmoothLoop = useCallback((from: number, to: number, duration: number) => {
+    smoothElapsedRef.current = 0
+    let last = Date.now()
+    const tick = () => {
+      const list = flatListRef.current
+      if (!list) { smoothRafRef.current = null; return }
+      const now = Date.now()
+      if (playerState.isPlay) {
+        smoothElapsedRef.current += now - last
+        const t = Math.min(1, smoothElapsedRef.current / duration)
+        list.scrollToOffset({ offset: from + (to - from) * t, animated: false })
+        if (t >= 1) { smoothRafRef.current = null; return }
+      }
+      last = now
+      smoothRafRef.current = requestAnimationFrame(tick)
+    }
+    smoothRafRef.current = requestAnimationFrame(tick)
+  }, [])
+
+  const startSmoothScroll = useCallback((index: number, quick = false) => {
+    if (index < 0 || !flatListRef.current) return
+    stopSmoothScroll()
+    const target = getLineOffset(index)
+    if (target == null) return
+    const nextTarget = getLineOffset(index + 1) ?? target + (listLayoutInfoRef.current.lineHeights[index] ?? 40)
+    const curLine = lyricLines[index]
+    const nextLine = lyricLines[index + 1]
+    const duration = Math.max(800, (nextLine?.time ?? (curLine?.time ?? 0) + 5000) - (curLine?.time ?? 0))
+
+    if (!quick) {
+      startSmoothLoop(target, nextTarget, duration)
+      return
+    }
+    try {
+      scrollCancelRef.current = scrollTo(flatListRef.current, () => scrollInfoRef.current!, target, 280, () => {
+        scrollCancelRef.current = null
+        startSmoothLoop(target, nextTarget, duration)
+      })
+    } catch { /* 忽略 */ }
+  }, [getLineOffset, lyricLines, startSmoothLoop, stopSmoothScroll])
+
+  const handleScrollToActive = (index = lineRef.current.line) => {
+    startSmoothScroll(index, true)
   }
 
   const handleScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -161,6 +197,7 @@ export default () => {
   }
   const handleScrollBeginDrag = () => {
     isPauseScrollRef.current = true
+    stopSmoothScroll()
     playLineRef.current?.setVisible(true)
     if (delayScrollTimeout.current) {
       clearTimeout(delayScrollTimeout.current)
@@ -191,6 +228,7 @@ export default () => {
 
   useEffect(() => {
     return () => {
+      stopSmoothScroll()
       if (delayScrollTimeout.current) {
         clearTimeout(delayScrollTimeout.current)
         delayScrollTimeout.current = null
@@ -200,7 +238,7 @@ export default () => {
         scrollTimoutRef.current = null
       }
     }
-  }, [])
+  }, [stopSmoothScroll])
 
   useEffect(() => {
     // linesRef.current = lyricLines
@@ -233,19 +271,11 @@ export default () => {
 
   useEffect(() => {
     if (line < 0) return
+    const isContinuous = line === lineRef.current.line + 1 && smoothRafRef.current != null
     lineRef.current.prevLine = lineRef.current.line
     lineRef.current.line = line
     if (!flatListRef.current || isPauseScrollRef.current) return
-
-    if (line - lineRef.current.prevLine != 1) {
-      handleScrollToActive()
-      return
-    }
-
-    delayScrollTimeout.current = setTimeout(() => {
-      delayScrollTimeout.current = null
-      handleScrollToActive()
-    }, 600)
+    startSmoothScroll(line, !isContinuous)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [line])
 
@@ -280,7 +310,7 @@ export default () => {
 
   const renderItem: FlatListType['renderItem'] = ({ item, index }) => {
     return (
-      <LrcLine line={item} lineNum={index} activeLine={line} progress={karaokeProgress} posMs={karaokePosMs} onLayout={handleLineLayout} />
+      <LrcLine line={item} lineNum={index} activeLine={line} progress={karaokeProgress} onLayout={handleLineLayout} />
     )
   }
   const getkey: FlatListType['keyExtractor'] = (item, index) => `${index}${item.text}`
@@ -297,6 +327,7 @@ export default () => {
         keyExtractor={getkey}
         style={styles.container}
         ref={flatListRef}
+        onLayout={handleContainerLayout}
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={spaceComponent}
         ListFooterComponent={spaceComponent}

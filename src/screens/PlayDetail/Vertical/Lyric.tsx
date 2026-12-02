@@ -143,6 +143,9 @@ export default () => {
   const scrollInfoRef = useRef<NativeSyntheticEvent<NativeScrollEvent>['nativeEvent'] | null>(null)
   const listLayoutInfoRef = useRef<{ spaceHeight: number, lineHeights: number[], viewportHeight: number }>({ spaceHeight: 0, lineHeights: [], viewportHeight: 0 })
   const scrollCancelRef = useRef<(() => void) | null>(null)
+  // 🎬 逐帧连续滚动：当前句时值内匀速滑到下一句，换句时无缝衔接
+  const smoothRafRef = useRef<number | null>(null)
+  const smoothElapsedRef = useRef(0)
   const isShowLyricProgressSetting = useSettingValue('playDetail.isShowLyricProgressSetting')
   // useLock()
   // const [imgUrl, setImgUrl] = useState(null)
@@ -194,19 +197,58 @@ export default () => {
     return offset - scrollInfoRef.current.layoutMeasurement.height * 0.42
   }, [ensureScrollInfo])
 
-  // 🎬 定位到活动行（换行/换歌/拖动结束后/跳转）
-  // 注意：这里不主动 cancel 上一次滚动 —— 让 scroll.ts 的 lx_scrollNextParams 无缝衔接生效
-  // （桌面版同样只覆盖 cancel 引用、不调用旧的 cancel，连续换行才顺滑）
-  const handleScrollToActive = (index = lineRef.current.line) => {
-    if (index < 0) return
-    const target = getLineOffset(index)
-    if (target != null && scrollInfoRef.current) {
-      try {
-        scrollCancelRef.current = scrollTo(flatListRef.current!, scrollInfoRef.current, target, 300, () => {
-          scrollCancelRef.current = null
-        })
-      } catch {}
+  const stopSmoothScroll = useCallback(() => {
+    if (smoothRafRef.current != null) {
+      cancelAnimationFrame(smoothRafRef.current)
+      smoothRafRef.current = null
     }
+  }, [])
+
+  // 🎬 在当前句时值内，把列表从本句位置匀速推到下一句位置（暂停时冻结，恢复后继续）
+  const startSmoothLoop = useCallback((from: number, to: number, duration: number) => {
+    smoothElapsedRef.current = 0
+    let last = Date.now()
+    const tick = () => {
+      const list = flatListRef.current
+      if (!list) { smoothRafRef.current = null; return }
+      const now = Date.now()
+      if (playerState.isPlay) {
+        smoothElapsedRef.current += now - last
+        const t = Math.min(1, smoothElapsedRef.current / duration)
+        list.scrollToOffset({ offset: from + (to - from) * t, animated: false })
+        if (t >= 1) { smoothRafRef.current = null; return }
+      }
+      last = now
+      smoothRafRef.current = requestAnimationFrame(tick)
+    }
+    smoothRafRef.current = requestAnimationFrame(tick)
+  }, [])
+
+  // 🎬 定位到活动行：切歌/跳转先快速对齐，再进入连续滚动；连续换行直接续上
+  const startSmoothScroll = useCallback((index: number, quick = false) => {
+    if (index < 0 || !flatListRef.current) return
+    stopSmoothScroll()
+    const target = getLineOffset(index)
+    if (target == null) return
+    const nextTarget = getLineOffset(index + 1) ?? target + (listLayoutInfoRef.current.lineHeights[index] ?? 40)
+    const curLine = lyricLines[index]
+    const nextLine = lyricLines[index + 1]
+    const duration = Math.max(800, (nextLine?.time ?? (curLine?.time ?? 0) + 5000) - (curLine?.time ?? 0))
+
+    if (!quick) {
+      startSmoothLoop(target, nextTarget, duration)
+      return
+    }
+    try {
+      scrollCancelRef.current = scrollTo(flatListRef.current, () => scrollInfoRef.current!, target, 280, () => {
+        scrollCancelRef.current = null
+        startSmoothLoop(target, nextTarget, duration)
+      })
+    } catch { /* 忽略 */ }
+  }, [getLineOffset, lyricLines, startSmoothLoop, stopSmoothScroll])
+
+  const handleScrollToActive = (index = lineRef.current.line) => {
+    startSmoothScroll(index, true)
   }
 
   const handleScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -217,6 +259,7 @@ export default () => {
   }
   const handleScrollBeginDrag = () => {
     isPauseScrollRef.current = true
+    stopSmoothScroll()
     playLineRef.current?.setVisible(true)
     if (delayScrollTimeout.current) {
       clearTimeout(delayScrollTimeout.current)
@@ -247,6 +290,7 @@ export default () => {
 
   useEffect(() => {
     return () => {
+      stopSmoothScroll()
       if (delayScrollTimeout.current) {
         clearTimeout(delayScrollTimeout.current)
         delayScrollTimeout.current = null
@@ -256,7 +300,7 @@ export default () => {
         scrollTimoutRef.current = null
       }
     }
-  }, [])
+  }, [stopSmoothScroll])
 
   useEffect(() => {
     // linesRef.current = lyricLines
@@ -294,14 +338,14 @@ export default () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lyricLines])
 
-  // 🎬 换行即滚动（照搬桌面版 LX Music）：300ms easeInOutQuad 缓动 + scroll.ts 的无缝衔接
-  //    不再逐帧 setOffset、也不再延迟 600ms —— 换行立刻开始平滑滚动，连续换行自动衔接
+  // 🎬 换行：连续换行直接续上匀速滚动；切歌/跳转先快速对齐再继续
   useEffect(() => {
     if (line < 0) return
+    const isContinuous = line === lineRef.current.line + 1 && smoothRafRef.current != null
     lineRef.current.prevLine = lineRef.current.line
     lineRef.current.line = line
     if (!flatListRef.current || isPauseScrollRef.current) return
-    handleScrollToActive()
+    startSmoothScroll(line, !isContinuous)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [line])
 

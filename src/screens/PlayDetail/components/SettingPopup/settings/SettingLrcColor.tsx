@@ -16,6 +16,13 @@ const COLOR_OPTIONS = [
   { value: '#29B6F6', label: '蓝', swatch: '#29B6F6' },
   { value: '#E91E63', label: '粉', swatch: '#E91E63' },
   { value: '#FF5252', label: '红', swatch: '#FF5252' },
+  { value: '#00BCD4', label: '青', swatch: '#00BCD4' },
+  { value: '#3F51B5', label: '靛', swatch: '#3F51B5' },
+  { value: '#9C27B0', label: '紫', swatch: '#9C27B0' },
+  { value: '#00E676', label: '薄荷', swatch: '#00E676' },
+  { value: '#FFD54F', label: '浅金', swatch: '#FFD54F' },
+  { value: '#B0BEC5', label: '银', swatch: '#B0BEC5' },
+  { value: '#FFAB91', label: '珊瑚', swatch: '#FFAB91' },
 ]
 
 export default () => {

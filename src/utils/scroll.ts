@@ -1,130 +1,110 @@
 import { type NativeScrollEvent, type FlatList, type NativeSyntheticEvent } from 'react-native'
 
-const easeInOutQuad = (t: number, b: number, c: number, d: number): number => {
-  t /= d / 2
-  if (t < 1) return (c / 2) * t * t + b
-  t--
-  return (-c / 2) * (t * (t - 2) - 1) + b
-}
+type ScrollInfo = NativeSyntheticEvent<NativeScrollEvent>['nativeEvent']
+// 既可以传快照，也可以传 getter —— getter 能在连续换行时拿到原生动画期间最新的 contentOffset
+type ScrollInfoInput = ScrollInfo | (() => ScrollInfo | null)
 
 type Noop = () => void
 const noop: Noop = () => {}
 
 type ScrollElement<T> = {
   lx_scrollLockKey?: number
-  lx_scrollNextParams?: [ScrollElement<FlatList<any>>, NativeSyntheticEvent<NativeScrollEvent>['nativeEvent'], number, number, Noop]
+  lx_scrollNextParams?: [ScrollElement<FlatList<any>>, ScrollInfoInput, number, number, Noop]
   lx_scrollTimeout?: NodeJS.Timeout
-  lx_scrollDelayTimeout?: NodeJS.Timeout
 } & T
 
-const handleScrollY = (element: ScrollElement<FlatList<any>>, info: NativeSyntheticEvent<NativeScrollEvent>['nativeEvent'], to: number, duration = 300, fn = noop): Noop => {
+/**
+ * 原生动画滚动。
+ *
+ * 旧实现用 JS 每 10ms 算一次缓动再调 scrollToOffset({ animated: false })，
+ * 每秒约 100 次 JS→原生桥接调用，是歌词滚动抖动的主要来源。
+ * 现在只调用一次 scrollToOffset({ animated: true })，动画交给原生侧驱动，
+ * duration 仅用于「连续换行时衔接下一段滚动」的计时。
+ */
+const handleScrollY = (
+  element: ScrollElement<FlatList<any>>,
+  infoInput: ScrollInfoInput,
+  to: number,
+  duration = 300,
+  fn: Noop = noop,
+): Noop => {
   if (element == null) {
     fn()
     return noop
   }
 
+  const getInfo = typeof infoInput === 'function' ? infoInput : () => infoInput
   const clean = () => {
     element.lx_scrollLockKey = undefined
     element.lx_scrollNextParams = undefined
     if (element.lx_scrollTimeout) clearTimeout(element.lx_scrollTimeout)
     element.lx_scrollTimeout = undefined
   }
+
+  const info = getInfo()
+  if (!info) {
+    fn()
+    return noop
+  }
+
+  let target = to
+  const start = info.contentOffset?.y ?? 0
+  if (target > start) {
+    const maxScrollTop = info.contentSize.height - info.layoutMeasurement.height
+    if (target > maxScrollTop) target = maxScrollTop
+  } else if (target < 0) {
+    target = 0
+  }
+  if (target === start) {
+    fn()
+    return noop
+  }
+
+  // 上一段动画还没结束：记下最后的目标，等它结束后无缝接上
   if (element.lx_scrollLockKey) {
-    element.lx_scrollNextParams = [element, info, to, duration, fn]
+    element.lx_scrollNextParams = [element, infoInput, to, duration, fn]
     element.lx_scrollLockKey = -1
     return clean
   }
 
+  element.lx_scrollLockKey = Math.random()
+  element.scrollToOffset({ offset: target, animated: true })
 
-  let start = info.contentOffset.y
-  if (to > start) {
-    let maxScrollTop = info.contentSize.height - info.layoutMeasurement.height
-    if (to > maxScrollTop) to = maxScrollTop
-  } else if (to < start) {
-    if (to < 0) to = 0
-  } else {
-    fn()
-    return noop
-  }
-  let change = to - start
-  const increment = 10
-  if (!change) {
-    fn()
-    return noop
-  }
-
-  let currentTime = 0
-  let val: number
-  let key = Math.random()
-
-  const animateScroll = () => {
+  const finish = () => {
     element.lx_scrollTimeout = undefined
-    // if (element.lx_scrollNextParams && currentTime > duration * 0.75) {
-    //   const [_element, info, _to, duration, fn] = element.lx_scrollNextParams
-    //   if (to > _to && info.contentOffset.y < val) info.contentOffset.y = val
-    //   clean()
-    //   handleScrollY(_element, info, _to, duration, fn)
-    //   return
-    // }
-    // if (element.lx_scrollLockKey != key) {
-    //   if (element.lx_scrollNextParams) {
-    //     // element.lx_scrollNextParams[1].contentOffset.y = val
-    //     // handleScrollY(element.lx_scrollNextParams[0], element.lx_scrollNextParams[1], element.lx_scrollNextParams[2], element.lx_scrollNextParams[3], element.lx_scrollNextParams[4])
-    //     start = val
-    //     info = element.lx_scrollNextParams[1]
-    //     to = element.lx_scrollNextParams[2]
-    //     fn = element.lx_scrollNextParams[4]
-    //     if (to > start) {
-    //       let maxScrollTop = info.contentSize.height - info.layoutMeasurement.height
-    //       if (to > maxScrollTop) to = maxScrollTop
-    //     } else if (to < start) {
-    //       if (to < 0) to = 0
-    //     } else {
-    //       clean()
-    //       fn()
-    //       return
-    //     }
-    //     change = to - val
-
-    //     element.lx_scrollLockKey = key
-    //   } else {
-    //     fn()
-    //     return
-    //   }
-    // }
-    currentTime += increment
-    val = Math.trunc(easeInOutQuad(currentTime, start, change, duration))
-    element.scrollToOffset({ offset: val, animated: false })
-    if (currentTime < duration) {
-      element.lx_scrollTimeout = setTimeout(animateScroll, increment)
-    } else {
-      if (element.lx_scrollNextParams) {
-        const [_element, info, _to, duration, fn] = element.lx_scrollNextParams
-        if (to > _to && info.contentOffset.y < val) info.contentOffset.y = val
-        info.contentOffset.y = val
-        clean()
-        handleScrollY(_element, info, _to, duration, fn)
-      } else {
-        clean()
-        fn()
-      }
+    const next = element.lx_scrollNextParams
+    if (next) {
+      // 让下一段重新进入“无锁”分支，拿到最新的 contentOffset 再启动
+      element.lx_scrollNextParams = undefined
+      element.lx_scrollLockKey = undefined
+      handleScrollY(next[0], next[1], next[2], next[3], next[4])
+      return
     }
+    clean()
+    fn()
   }
-
-  element.lx_scrollLockKey = key
-  animateScroll()
+  element.lx_scrollTimeout = setTimeout(finish, duration + 16)
 
   return clean
 }
+
 /**
-  * 设置滚动条位置
-  * @param element 要设置滚动的容器 dom
-  * @param to 滚动的目标位置
-  * @param duration 滚动完成时间 ms
-  * @param fn 滚动完成后的回调
-  * @param delay 延迟执行时间
-  */
-export const scrollTo = (element: ScrollElement<FlatList<any>>, info: NativeSyntheticEvent<NativeScrollEvent>['nativeEvent'], to: number, duration = 300, fn = () => {}, delay = 0): () => void => {
+ * 设置滚动条位置
+ * @param element 要滚动的 ScrollView / FlatList
+ * @param info 滚动信息（或返回最新滚动信息的 getter）
+ * @param to 滚动目标位置
+ * @param duration 滚动完成时间 ms
+ * @param fn 滚动完成后的回调
+ * @param delay 延迟执行时间
+ */
+export const scrollTo = (
+  element: ScrollElement<FlatList<any>>,
+  info: ScrollInfoInput,
+  to: number,
+  duration = 300,
+  fn = () => {},
+  delay = 0,
+): () => void => {
   let cancelFn: () => void
   if (element.lx_scrollDelayTimeout != null) {
     clearTimeout(element.lx_scrollDelayTimeout)
@@ -149,4 +129,3 @@ export const scrollTo = (element: ScrollElement<FlatList<any>>, info: NativeSynt
   }
   return cancelFn
 }
-
