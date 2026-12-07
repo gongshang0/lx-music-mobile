@@ -11,6 +11,7 @@ type ScrollElement<T> = {
   lx_scrollLockKey?: number
   lx_scrollNextParams?: [ScrollElement<FlatList<any>>, ScrollInfoInput, number, number, Noop]
   lx_scrollTimeout?: NodeJS.Timeout
+  lx_scrollDelayTimeout?: NodeJS.Timeout
 } & T
 
 /**

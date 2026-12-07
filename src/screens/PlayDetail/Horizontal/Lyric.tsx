@@ -1,5 +1,5 @@
 import { memo, useMemo, useEffect, useRef, useCallback } from 'react'
-import { View, FlatList, type FlatListProps, type NativeSyntheticEvent, type NativeScrollEvent, type LayoutChangeEvent } from 'react-native'
+import { View, Animated, FlatList, type FlatListProps, type NativeSyntheticEvent, type NativeScrollEvent, type LayoutChangeEvent } from 'react-native'
 // import { useLayout } from '@/utils/hooks'
 import { type Line, useLrcPlay, useLrcSet } from '@/plugins/lyric'
 import { createStyle } from '@/utils/tools'
@@ -9,6 +9,7 @@ import { useSettingValue } from '@/store/setting/hook'
 import { AnimatedColorText } from '@/components/common/Text'
 import { KaraokeText, useKaraokeProgress } from '@/components/common/KaraokeText'
 import { setSpText } from '@/utils/pixelRatio'
+import { useAnimateNumber } from '@/utils/hooks/useAnimateNumber'
 import playerState from '@/store/player/state'
 import { scrollTo } from '@/utils/scroll'
 import PlayLine, { type PlayLineType } from '../components/PlayLine'
@@ -33,6 +34,8 @@ const LrcLine = memo(({ line, lineNum, activeLine, progress, onLayout }: LinePro
   const activeColor = customColor || theme['c-primary']
   const size = lrcFontSize / 10
   const lineHeight = setSpText(size) * 1.3
+  // 🖋 当前行轻微放大（对齐电脑版 lrcActiveZoom），250ms 原生动画过渡
+  const [scale] = useAnimateNumber(activeLine === lineNum ? 1.08 : 1, 250, true)
 
   const colors = useMemo(() => {
     const active = activeLine == lineNum
@@ -54,13 +57,12 @@ const LrcLine = memo(({ line, lineNum, activeLine, progress, onLayout }: LinePro
   // textBreakStrategy="simple" 用于解决某些设备上字体被截断的问题
   // https://stackoverflow.com/a/72822360
   return (
-    <View style={styles.line} onLayout={handleLayout}>
+    <Animated.View style={[styles.line, { transform: [{ scale }] }]} onLayout={handleLayout}>
       {/* 🎤 当前句:逐字卡拉OK填充效果(酷狗样式),其余行保持整句变色 */}
       {activeLine == lineNum ? (
         <KaraokeText
           text={line.text}
           progress={Math.max(0, progress)}
-          lineTime={line.time}
           activeColor={activeColor}
           inactiveColor={theme['c-350']}
           size={size}
@@ -83,7 +85,7 @@ const LrcLine = memo(({ line, lineNum, activeLine, progress, onLayout }: LinePro
           }} textBreakStrategy="simple" key={index} color={colors[1]} opacity={colors[2]} size={size * 0.8}>{lrc}</AnimatedColorText>)
         })
       }
-    </View>
+    </Animated.View>
   )
 }, (prevProps, nextProps) => {
   return prevProps.line === nextProps.line &&
@@ -106,9 +108,6 @@ export default () => {
   const scrollInfoRef = useRef<NativeSyntheticEvent<NativeScrollEvent>['nativeEvent'] | null>(null)
   const listLayoutInfoRef = useRef<{ spaceHeight: number, lineHeights: number[], viewportHeight: number }>({ spaceHeight: 0, lineHeights: [], viewportHeight: 0 })
   const scrollCancelRef = useRef<(() => void) | null>(null)
-  // 🎬 逐帧连续滚动（与竖屏歌词一致）
-  const smoothRafRef = useRef<number | null>(null)
-  const smoothElapsedRef = useRef(0)
   const isShowLyricProgressSetting = useSettingValue('playDetail.isShowLyricProgressSetting')
   // useLock()
   // const [imgUrl, setImgUrl] = useState(null)
@@ -137,56 +136,16 @@ export default () => {
     listLayoutInfoRef.current.viewportHeight = nativeEvent.layout.height
   }, [])
 
-  const stopSmoothScroll = useCallback(() => {
-    if (smoothRafRef.current != null) {
-      cancelAnimationFrame(smoothRafRef.current)
-      smoothRafRef.current = null
-    }
-  }, [])
-
-  const startSmoothLoop = useCallback((from: number, to: number, duration: number) => {
-    smoothElapsedRef.current = 0
-    let last = Date.now()
-    const tick = () => {
-      const list = flatListRef.current
-      if (!list) { smoothRafRef.current = null; return }
-      const now = Date.now()
-      if (playerState.isPlay) {
-        smoothElapsedRef.current += now - last
-        const t = Math.min(1, smoothElapsedRef.current / duration)
-        list.scrollToOffset({ offset: from + (to - from) * t, animated: false })
-        if (t >= 1) { smoothRafRef.current = null; return }
-      }
-      last = now
-      smoothRafRef.current = requestAnimationFrame(tick)
-    }
-    smoothRafRef.current = requestAnimationFrame(tick)
-  }, [])
-
-  const startSmoothScroll = useCallback((index: number, quick = false) => {
+  // 🎬 换行时 300ms 平滑滚动（对齐电脑版）
+  const handleScrollToActive = (index = lineRef.current.line) => {
     if (index < 0 || !flatListRef.current) return
-    stopSmoothScroll()
     const target = getLineOffset(index)
     if (target == null) return
-    const nextTarget = getLineOffset(index + 1) ?? target + (listLayoutInfoRef.current.lineHeights[index] ?? 40)
-    const curLine = lyricLines[index]
-    const nextLine = lyricLines[index + 1]
-    const duration = Math.max(800, (nextLine?.time ?? (curLine?.time ?? 0) + 5000) - (curLine?.time ?? 0))
-
-    if (!quick) {
-      startSmoothLoop(target, nextTarget, duration)
-      return
-    }
     try {
-      scrollCancelRef.current = scrollTo(flatListRef.current, () => scrollInfoRef.current!, target, 280, () => {
+      scrollCancelRef.current = scrollTo(flatListRef.current, () => scrollInfoRef.current!, target, 300, () => {
         scrollCancelRef.current = null
-        startSmoothLoop(target, nextTarget, duration)
       })
     } catch { /* 忽略 */ }
-  }, [getLineOffset, lyricLines, startSmoothLoop, stopSmoothScroll])
-
-  const handleScrollToActive = (index = lineRef.current.line) => {
-    startSmoothScroll(index, true)
   }
 
   const handleScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -197,7 +156,6 @@ export default () => {
   }
   const handleScrollBeginDrag = () => {
     isPauseScrollRef.current = true
-    stopSmoothScroll()
     playLineRef.current?.setVisible(true)
     if (delayScrollTimeout.current) {
       clearTimeout(delayScrollTimeout.current)
@@ -228,7 +186,6 @@ export default () => {
 
   useEffect(() => {
     return () => {
-      stopSmoothScroll()
       if (delayScrollTimeout.current) {
         clearTimeout(delayScrollTimeout.current)
         delayScrollTimeout.current = null
@@ -238,7 +195,7 @@ export default () => {
         scrollTimoutRef.current = null
       }
     }
-  }, [stopSmoothScroll])
+  }, [])
 
   useEffect(() => {
     // linesRef.current = lyricLines
@@ -271,11 +228,10 @@ export default () => {
 
   useEffect(() => {
     if (line < 0) return
-    const isContinuous = line === lineRef.current.line + 1 && smoothRafRef.current != null
     lineRef.current.prevLine = lineRef.current.line
     lineRef.current.line = line
     if (!flatListRef.current || isPauseScrollRef.current) return
-    startSmoothScroll(line, !isContinuous)
+    handleScrollToActive()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [line])
 
