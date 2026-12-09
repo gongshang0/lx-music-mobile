@@ -182,6 +182,19 @@ public class Lyric extends LyricPlayer {
     handleGetCurrentLyric(lineNum);
   }
 
+  @Override
+  public void pause() {
+    super.pause();
+    if (lyricView != null) lyricView.setPlaying(false);
+  }
+
+  @Override
+  public void play(int curTime) {
+    super.play(curTime);
+    // lines 为空时 super.play() 会直接返回，此时 isPlay 仍为 false
+    if (lyricView != null) lyricView.setPlaying(isPlay);
+  }
+
   public void pauseLyric() {
     pause();
     if (!isRunPlayer) return;

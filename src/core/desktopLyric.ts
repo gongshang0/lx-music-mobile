@@ -21,6 +21,7 @@ import {
   checkOverlayPermission,
   openOverlayPermissionActivity,
   onPositionChange,
+  onControl,
 } from '@/utils/nativeModules/lyricDesktop'
 import settingState from '@/store/setting/state'
 import playerState from '@/store/player/state'
@@ -93,6 +94,7 @@ export const setDesktopLyricTextPosition = async(x: LX.AppSetting['desktopLyric.
 export const checkDesktopLyricOverlayPermission = checkOverlayPermission
 export const openDesktopLyricOverlayPermissionActivity = openOverlayPermissionActivity
 export const onDesktopLyricPositionChange = onPositionChange
+export const onDesktopLyricControl = onControl
 
 
 export const showRemoteLyric = async(isSend: boolean) => {

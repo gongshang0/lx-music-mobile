@@ -17,6 +17,7 @@ import android.view.MotionEvent;
 import android.view.OrientationEventListener;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.LinearLayout;
 
 import com.facebook.react.bridge.Arguments;
 import com.facebook.react.bridge.ReactApplicationContext;
@@ -29,7 +30,15 @@ import java.util.regex.Pattern;
 import com.gongshang.lxmusic.mobile.R;
 
 public class LyricView extends Activity implements View.OnTouchListener {
+  private static final int CONTROL_BAR_HEIGHT_DP = 40;
+  private static final int CONTROL_BUTTON_SIZE_DP = 40;
+
   LyricSwitchView textView = null;
+  LinearLayout rootView = null;
+  LinearLayout controlView = null;
+  LyricControlButton prevButton = null;
+  LyricControlButton playButton = null;
+  LyricControlButton nextButton = null;
   WindowManager windowManager = null;
   WindowManager.LayoutParams layoutParams = null;
   final private ReactApplicationContext reactContext;
@@ -53,6 +62,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
   private boolean isLock = false;
   private boolean isSingleLine = false;
   private boolean isShowToggleAnima = false;
+  private boolean isPlaying = false;
   private String unplayColor = "rgba(255, 255, 255, 1)";
   private String playedColor = "rgba(7, 197, 86, 1)";
   private String shadowColor = "rgba(0, 0, 0, 0.15)";
@@ -139,10 +149,26 @@ public class LyricView extends Activity implements View.OnTouchListener {
 
   private void setLayoutParamsHeight() {
     if (textView == null) return;
-    int height = textView.getPaint().getFontMetricsInt(null) * maxLineNum;
-    if (height > maxHeight - 100) height = maxHeight - 100;
-    layoutParams.height = height;
-    textView.setHeight(height);
+    int controlHeight = getControlBarHeight();
+    int lineHeight = textView.getPaint().getFontMetricsInt(null);
+    int textHeight = lineHeight * maxLineNum;
+    int maxTextHeight = maxHeight - 100 - controlHeight;
+    if (maxTextHeight < lineHeight) maxTextHeight = lineHeight;
+    if (textHeight > maxTextHeight) textHeight = maxTextHeight;
+    textView.setHeight(textHeight);
+    layoutParams.height = textHeight + controlHeight;
+  }
+
+  private boolean isControlVisible() {
+    return !isLock;
+  }
+
+  private int getControlBarHeight() {
+    return isControlVisible() ? dp(CONTROL_BAR_HEIGHT_DP) : 0;
+  }
+
+  private int dp(float value) {
+    return Math.round(value * reactContext.getResources().getDisplayMetrics().density);
   }
 
   private void fixViewPosition() {
@@ -175,7 +201,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
     // Log.d("Lyric", "prevViewPercentageY: " + prevViewPercentageY + "  layoutParams.x: " + layoutParams.x);
     // Log.d("Lyric", "layoutParams.y: " + layoutParams.y + "  layoutParams.width: " + layoutParams.width);
 
-    windowManager.updateViewLayout(textView, layoutParams);
+    if (rootView != null) windowManager.updateViewLayout(rootView, layoutParams);
   }
 
   public void sendPositionEvent(float x, float y) {
@@ -293,6 +319,85 @@ public class LyricView extends Activity implements View.OnTouchListener {
       textView.setMaxLines(maxLineNum);
     }
   }
+
+  private void createRootView() {
+    rootView = new LinearLayout(reactContext);
+    rootView.setOrientation(LinearLayout.VERTICAL);
+    rootView.setBackgroundColor(Color.TRANSPARENT);
+
+    if (textView != null) {
+      if (textView.getParent() instanceof LinearLayout) {
+        ((LinearLayout) textView.getParent()).removeView(textView);
+      }
+      LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+      rootView.addView(textView, textParams);
+    }
+
+    controlView = createControlView();
+    controlView.setVisibility(isControlVisible() ? View.VISIBLE : View.GONE);
+    LinearLayout.LayoutParams controlParams = new LinearLayout.LayoutParams(
+      LinearLayout.LayoutParams.MATCH_PARENT, dp(CONTROL_BAR_HEIGHT_DP));
+    rootView.addView(controlView, controlParams);
+  }
+
+  private LinearLayout createControlView() {
+    LinearLayout bar = new LinearLayout(reactContext);
+    bar.setOrientation(LinearLayout.HORIZONTAL);
+    bar.setGravity(Gravity.CENTER);
+    bar.setBackgroundColor(Color.TRANSPARENT);
+
+    prevButton = createControlButton(LyricControlButton.TYPE_PREV, "prev");
+    playButton = createControlButton(LyricControlButton.TYPE_PLAY, "playPause");
+    nextButton = createControlButton(LyricControlButton.TYPE_NEXT, "next");
+    bar.addView(prevButton);
+    bar.addView(playButton);
+    bar.addView(nextButton);
+    playButton.setType(isPlaying ? LyricControlButton.TYPE_PAUSE : LyricControlButton.TYPE_PLAY);
+    return bar;
+  }
+
+  private LyricControlButton createControlButton(int type, final String action) {
+    LyricControlButton button = new LyricControlButton(reactContext);
+    button.setType(type);
+    button.setColor(parseColor(playedColor));
+    button.setShadowColor(parseColor(shadowColor));
+    button.setOnClickListener(v -> sendControl(action));
+    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+      dp(CONTROL_BUTTON_SIZE_DP), dp(CONTROL_BUTTON_SIZE_DP));
+    params.gravity = Gravity.CENTER_VERTICAL;
+    button.setLayoutParams(params);
+    return button;
+  }
+
+  private void sendControl(String action) {
+    WritableMap params = Arguments.createMap();
+    params.putString("action", action);
+    lyricEvent.sendEvent(lyricEvent.DESKTOP_LYRIC_CONTROL, params);
+  }
+
+  public void setPlaying(boolean playing) {
+    isPlaying = playing;
+    if (playButton == null) return;
+    playButton.setType(playing ? LyricControlButton.TYPE_PAUSE : LyricControlButton.TYPE_PLAY);
+  }
+
+  private void updateControlVisibility() {
+    if (controlView != null) {
+      controlView.setVisibility(isControlVisible() ? View.VISIBLE : View.GONE);
+    }
+    if (textView == null || windowManager == null || rootView == null) return;
+    setLayoutParamsHeight();
+
+    int maxY = maxHeight - layoutParams.height;
+    int y = layoutParams.y;
+    if (y < 0) y = 0;
+    else if (y > maxY) y = maxY;
+    if (layoutParams.y != y) layoutParams.y = y;
+
+    windowManager.updateViewLayout(rootView, layoutParams);
+  }
+
   private void handleShowLyric() {
     if (windowManager == null) {
       windowManager = (WindowManager) reactContext.getSystemService(Context.WINDOW_SERVICE);
@@ -305,14 +410,16 @@ public class LyricView extends Activity implements View.OnTouchListener {
     }
 
     // 注意，悬浮窗只有一个，而当打开应用的时候才会产生悬浮窗，所以要判断悬浮窗是否已经存在，
-    if (textView != null) {
-      windowManager.removeView(textView);
+    if (rootView != null) {
+      windowManager.removeView(rootView);
     }
 
     // 使用Application context
     // 创建UI控件，避免Activity销毁导致上下文出现问题,因为现在的悬浮窗是系统级别的，不依赖与Activity存在
     //创建自定义的TextView
     createTextView();
+    // 歌词下面加一排控制键（上一首 / 播放暂停 / 下一首）
+    createRootView();
 
     // layoutParams.type = WindowManager.LayoutParams.TYPE_SYSTEM_ALERT | WindowManager.LayoutParams.TYPE_SYSTEM_OVERLAY;
     // layoutParams.type = WindowManager.LayoutParams.TYPE_SYSTEM_OVERLAY;
@@ -367,7 +474,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
     layoutParams.format = PixelFormat.TRANSPARENT;
 
     //添加到window中
-    windowManager.addView(textView, layoutParams);
+    windowManager.addView(rootView, layoutParams);
   }
 
   public void setLyric(String text, ArrayList<String> extendedLyrics) {
@@ -400,7 +507,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
     else if (y > maxY) y = maxY;
     if (layoutParams.y != y) layoutParams.y = y;
 
-    windowManager.updateViewLayout(textView, layoutParams);
+    if (rootView != null) windowManager.updateViewLayout(rootView, layoutParams);
   }
 
   public void setWidth(int width) {
@@ -415,7 +522,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
     else if (x > maxX) x = maxX;
     if (layoutParams.x != x) layoutParams.x = x;
 
-    windowManager.updateViewLayout(textView, layoutParams);
+    if (rootView != null) windowManager.updateViewLayout(rootView, layoutParams);
   }
 
   @Override
@@ -453,7 +560,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
         layoutParams.x = x;
         layoutParams.y = y;
         //更新悬浮窗位置
-        windowManager.updateViewLayout(textView, layoutParams);
+        if (rootView != null) windowManager.updateViewLayout(rootView, layoutParams);
         //记录当前坐标作为下一次计算的上一次移动的位置坐标
         lastX = nowX;
         lastY = nowY;
@@ -498,7 +605,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
       layoutParams.alpha = 0.8f;
     }
     textView.setBackgroundColor(Color.TRANSPARENT);
-    windowManager.updateViewLayout(textView, layoutParams);
+    updateControlVisibility();
   }
 
   public void unlockView() {
@@ -511,7 +618,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
     }
     // 取消桌面歌词的半透明背景框（阴影框），只保留悬浮文字
     textView.setBackgroundColor(Color.TRANSPARENT);
-    windowManager.updateViewLayout(textView, layoutParams);
+    updateControlVisibility();
   }
 
   public void setColor(String unplayColor, String playedColor, String shadowColor) {
@@ -521,6 +628,20 @@ public class LyricView extends Activity implements View.OnTouchListener {
     if (textView == null) return;
     textView.setTextColor(parseColor(playedColor));
     textView.setShadowColor(parseColor(shadowColor));
+    int color = parseColor(playedColor);
+    int shadow = parseColor(shadowColor);
+    if (prevButton != null) {
+      prevButton.setColor(color);
+      prevButton.setShadowColor(shadow);
+    }
+    if (playButton != null) {
+      playButton.setColor(color);
+      playButton.setShadowColor(shadow);
+    }
+    if (nextButton != null) {
+      nextButton.setColor(color);
+      nextButton.setShadowColor(shadow);
+    }
     // windowManager.updateViewLayout(textView, layoutParams);
   }
 
@@ -556,7 +677,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
         break;
     }
     textView.setGravity(textPositionX | textPositionY);
-    windowManager.updateViewLayout(textView, layoutParams);
+    if (rootView != null) windowManager.updateViewLayout(rootView, layoutParams);
   }
 
   public void setAlpha(float alpha) {
@@ -567,12 +688,14 @@ public class LyricView extends Activity implements View.OnTouchListener {
 
   public void setSingleLine(boolean isSingleLine) {
     this.isSingleLine = isSingleLine;
-    if (textView == null) return;
-    windowManager.removeView(textView);
+    if (textView == null || windowManager == null) return;
+    if (rootView != null) windowManager.removeView(rootView);
     createTextView();
+    createRootView();
+    layoutParams.width = (int)(maxWidth * widthPercentage);
     textView.setWidth(layoutParams.width);
-    textView.setHeight(layoutParams.height);
-    windowManager.addView(textView, layoutParams);
+    setLayoutParamsHeight();
+    windowManager.addView(rootView, layoutParams);
 
     if (isLock) lockView();
     else unlockView();
@@ -591,12 +714,17 @@ public class LyricView extends Activity implements View.OnTouchListener {
     if (windowManager == null || textView == null) return;
     textView.setTextSize(size);
     setLayoutParamsHeight();
-    windowManager.updateViewLayout(textView, layoutParams);
+    if (rootView != null) windowManager.updateViewLayout(rootView, layoutParams);
   }
 
   public void destroyView() {
     if (textView == null || windowManager == null) return;
-    windowManager.removeView(textView);
+    if (rootView != null) windowManager.removeView(rootView);
+    rootView = null;
+    controlView = null;
+    prevButton = null;
+    playButton = null;
+    nextButton = null;
     textView = null;
     removeOrientationEvent();
   }

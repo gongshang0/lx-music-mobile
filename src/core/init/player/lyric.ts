@@ -1,9 +1,10 @@
 import { init as initLyricPlayer, toggleTranslation, toggleRoma, play, pause, stop, setLyric, setPlaybackRate } from '@/core/lyric'
 import { updateSetting } from '@/core/common'
-import { onDesktopLyricPositionChange, showDesktopLyric, onLyricLinePlay, showRemoteLyric } from '@/core/desktopLyric'
+import { onDesktopLyricPositionChange, showDesktopLyric, onLyricLinePlay, showRemoteLyric, onDesktopLyricControl } from '@/core/desktopLyric'
 import playerState from '@/store/player/state'
 import { updateNowPlayingTitles } from '@/plugins/player/utils'
 import { setLastLyric } from '@/core/player/playInfo'
+import { playNext, playPrev, togglePlay } from '@/core/player/player'
 
 const updateRemoteLyric = async(lrc?: string) => {
   setLastLyric(lrc)
@@ -51,6 +52,19 @@ export default async(setting: LX.AppSetting) => {
       void updateRemoteLyric()
     } else {
       void updateRemoteLyric(text)
+    }
+  })
+  onDesktopLyricControl(({ action }) => {
+    switch (action) {
+      case 'prev':
+        void playPrev()
+        break
+      case 'next':
+        void playNext()
+        break
+      case 'playPause':
+        togglePlay()
+        break
     }
   })
 

@@ -241,3 +241,15 @@ export const onLyricLinePlay = (handler: (lineInfo: { text: string, extendedLyri
   }
 }
 
+export const onControl = (handler: (control: { action: 'prev' | 'playPause' | 'next' }) => void): () => void => {
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+  const eventEmitter = new NativeEventEmitter(LyricModule)
+  const eventListener = eventEmitter.addListener('desktop-lyric-control', event => {
+    handler(event as { action: 'prev' | 'playPause' | 'next' })
+  })
+
+  return () => {
+    eventListener.remove()
+  }
+}
+
