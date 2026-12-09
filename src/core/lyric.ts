@@ -11,6 +11,7 @@ import {
   playDesktopLyric,
   setDesktopLyric,
   pauseDesktopLyric,
+  setDesktopLyricPlaying,
   setDesktopLyricPlaybackRate,
   toggleDesktopLyricTranslation,
   toggleDesktopLyricRoma,
@@ -49,6 +50,7 @@ const handleSetLyric = async(lyric: string, translation = '', romalrc = '') => {
 export const handlePlay = (time: number) => {
   lrcPlay(time)
   void playDesktopLyric(time)
+  void setDesktopLyricPlaying(true)
 }
 
 /**
@@ -57,6 +59,7 @@ export const handlePlay = (time: number) => {
 export const pause = () => {
   lrcPause()
   void pauseDesktopLyric()
+  void setDesktopLyricPlaying(false)
 }
 
 /**
@@ -64,6 +67,7 @@ export const pause = () => {
  */
 export const stop = () => {
   void handleSetLyric('')
+  void setDesktopLyricPlaying(false)
 }
 
 /**

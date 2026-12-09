@@ -5,6 +5,7 @@ import {
   setLyric,
   play,
   pause,
+  setLyricPlaying,
   setPlaybackRate,
   toggleTranslation,
   toggleRoma,
@@ -57,6 +58,7 @@ export const showDesktopLyric = async() => {
     tlrc = tranditionalize(tlrc)
   }
   await setLyric(lrc, tlrc, rlrc)
+  void setLyricPlaying(playerState.isPlay)
   if (playerState.isPlay && !global.lx.gettingUrlId) {
     void getPosition().then(position => {
       void play(position * 1000)
@@ -70,6 +72,7 @@ export const hideDesktopLyric = async() => {
 
 export const playDesktopLyric = play
 export const pauseDesktopLyric = pause
+export const setDesktopLyricPlaying = setLyricPlaying
 export const setDesktopLyric = setLyric
 export const setDesktopLyricPlaybackRate = setPlaybackRate
 export const toggleDesktopLyricTranslation = toggleTranslation

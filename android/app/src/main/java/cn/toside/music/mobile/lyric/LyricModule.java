@@ -129,6 +129,12 @@ public class LyricModule extends ReactContextBaseJavaModule {
   }
 
   @ReactMethod
+  public void setLyricPlaying(boolean isPlaying, Promise promise) {
+    if (lyric != null) lyric.setLyricPlaying(isPlaying);
+    promise.resolve(null);
+  }
+
+  @ReactMethod
   public void toggleLock(boolean isLock, Promise promise) {
     if (lyric != null) {
       if (isLock) {

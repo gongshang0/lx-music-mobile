@@ -182,17 +182,13 @@ public class Lyric extends LyricPlayer {
     handleGetCurrentLyric(lineNum);
   }
 
-  @Override
-  public void pause() {
-    super.pause();
-    if (lyricView != null) lyricView.setPlaying(false);
-  }
-
-  @Override
-  public void play(int curTime) {
-    super.play(curTime);
-    // lines 为空时 super.play() 会直接返回，此时 isPlay 仍为 false
-    if (lyricView != null) lyricView.setPlaying(isPlay);
+  /**
+   * 由 JS 侧的音乐播放状态驱动桌面歌词控制键的播放/暂停图标。
+   * 不能用 pause()/play() 覆写：LyricPlayer 在歌词播完（handleMaxLine）
+   * 时也会调用 pause()，那并不代表音乐暂停。
+   */
+  public void setLyricPlaying(boolean playing) {
+    if (lyricView != null) lyricView.setPlaying(playing);
   }
 
   public void pauseLyric() {

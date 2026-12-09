@@ -27,8 +27,6 @@ import java.util.ArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.gongshang.lxmusic.mobile.R;
-
 public class LyricView extends Activity implements View.OnTouchListener {
   private static final int CONTROL_BAR_HEIGHT_DP = 40;
   private static final int CONTROL_BUTTON_SIZE_DP = 40;
@@ -55,6 +53,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
   private float prevViewPercentageX = 0;
   private float prevViewPercentageY = 0;
   private float widthPercentage = 1f;
+  private int controlButtonSizePx = 0;
 
   private float preY = 0;
   // private static boolean isVibrated = false;
@@ -195,6 +194,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
       layoutParams.width = width;
       if (textView != null) textView.setWidth(width);
     }
+    updateControlButtonSize();
 
     fixViewPosition();
     // Log.d("Lyric", "widthPercentage: " + widthPercentage + "  prevViewPercentageX: " + prevViewPercentageX);
@@ -346,6 +346,8 @@ public class LyricView extends Activity implements View.OnTouchListener {
     bar.setOrientation(LinearLayout.HORIZONTAL);
     bar.setGravity(Gravity.CENTER);
     bar.setBackgroundColor(Color.TRANSPARENT);
+    bar.setAlpha(alpha);
+    controlButtonSizePx = 0;
 
     prevButton = createControlButton(LyricControlButton.TYPE_PREV, "prev");
     playButton = createControlButton(LyricControlButton.TYPE_PLAY, "playPause");
@@ -368,6 +370,34 @@ public class LyricView extends Activity implements View.OnTouchListener {
     params.gravity = Gravity.CENTER_VERTICAL;
     button.setLayoutParams(params);
     return button;
+  }
+
+  /**
+   * 悬浮窗宽度可以调到很窄（最小 10%），三个固定 40dp 按钮会放不下，
+   * 这里按窗口宽度的三分之一收缩按钮，避免按钮被裁掉。
+   */
+  private void updateControlButtonSize() {
+    if (prevButton == null || playButton == null || nextButton == null || layoutParams == null) return;
+    int size = dp(CONTROL_BUTTON_SIZE_DP);
+    if (layoutParams.width > 0 && layoutParams.width / 3 < size) size = layoutParams.width / 3;
+    if (size < 1) size = 1;
+    if (size == controlButtonSizePx) return;
+    controlButtonSizePx = size;
+    setControlButtonSize(prevButton, size);
+    setControlButtonSize(playButton, size);
+    setControlButtonSize(nextButton, size);
+  }
+
+  private void setControlButtonSize(View button, int size) {
+    LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) button.getLayoutParams();
+    if (params == null) {
+      params = new LinearLayout.LayoutParams(size, size);
+      params.gravity = Gravity.CENTER_VERTICAL;
+    } else {
+      params.width = size;
+      params.height = size;
+    }
+    button.setLayoutParams(params);
   }
 
   private void sendControl(String action) {
@@ -461,6 +491,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
     // layoutParams.width= DisplayUtil.dp2px(mContext,55);
     // layoutParams.height= DisplayUtil.dp2px(mContext,55);
     layoutParams.width = (int)(maxWidth * widthPercentage);
+    updateControlButtonSize();
     textView.setWidth(layoutParams.width);
     setLayoutParamsHeight();
 
@@ -514,6 +545,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
     if (textView == null) return;
     widthPercentage = width / 100f;
     layoutParams.width = (int)(maxWidth * widthPercentage);
+    updateControlButtonSize();
     textView.setWidth(layoutParams.width);
 
     int maxX = maxWidth - layoutParams.width;
@@ -684,6 +716,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
     this.alpha = alpha;
     if (textView == null) return;
     textView.setAlpha(alpha);
+    if (controlView != null) controlView.setAlpha(alpha);
   }
 
   public void setSingleLine(boolean isSingleLine) {
@@ -693,6 +726,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
     createTextView();
     createRootView();
     layoutParams.width = (int)(maxWidth * widthPercentage);
+    updateControlButtonSize();
     textView.setWidth(layoutParams.width);
     setLayoutParamsHeight();
     windowManager.addView(rootView, layoutParams);

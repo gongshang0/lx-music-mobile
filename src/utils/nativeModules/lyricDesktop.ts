@@ -118,6 +118,13 @@ export const pause = async(): Promise<void> => {
 }
 
 /**
+ * sync music playing state for the desktop lyric play/pause button
+ */
+export const setLyricPlaying = async(isPlaying: boolean): Promise<void> => {
+  return LyricModule.setLyricPlaying(isPlaying)
+}
+
+/**
  * set lyric
  * @param lyric lyric str
  * @param translation lyric translation
