@@ -332,7 +332,8 @@ public class LyricView extends Activity implements View.OnTouchListener {
         layoutParams.alpha = 0.8f;
       }
     } else {
-      textView.setBackgroundResource(R.drawable.rounded_corner);
+      // 取消桌面歌词的半透明背景框（阴影框），只保留悬浮文字
+      textView.setBackgroundColor(Color.TRANSPARENT);
 
       if (Build.VERSION.SDK_INT > Build.VERSION_CODES.R) {
         layoutParams.alpha = 1.0f;
@@ -508,7 +509,8 @@ public class LyricView extends Activity implements View.OnTouchListener {
     if (Build.VERSION.SDK_INT > Build.VERSION_CODES.R) {
       layoutParams.alpha = 1.0f;
     }
-    textView.setBackgroundResource(R.drawable.rounded_corner);
+    // 取消桌面歌词的半透明背景框（阴影框），只保留悬浮文字
+    textView.setBackgroundColor(Color.TRANSPARENT);
     windowManager.updateViewLayout(textView, layoutParams);
   }
 
