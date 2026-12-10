@@ -7,19 +7,6 @@ import { exitApp } from './utils/nativeModules/utils'
 import { windowSizeTools } from './utils/windowSizeTools'
 import { listenLaunchEvent } from './navigation/regLaunchedEvent'
 import { tipDialog } from './utils/tools'
-import AsyncStorage from '@react-native-async-storage/async-storage'
-import { importUserApi } from '@/core/userApi'
-
-const AUTH_INFO_KEY = '@lx_app_auth_info'
-const BASE_AUTH_URL = 'https://lx123.gongshangss.dpdns.org/source.js'
-
-interface AuthData {
-  token: string
-  allowDownload: boolean
-  expireTime: number | null
-  planType: string
-  sourceScript?: string
-}
 
 declare global {
   var lx: {
@@ -34,66 +21,8 @@ declare global {
   }
 }
 
-// 校验 Token 并导入在线音源
-export const verifyAndLoadAuth = async (token: string): Promise<AuthData | null> => {
-  const cleanToken = token.trim()
-  if (!cleanToken) return null
-
-  const targetUrl = `${BASE_AUTH_URL}?token=${encodeURIComponent(cleanToken)}`
-
-  try {
-    const response = await fetch(targetUrl, { method: 'GET' })
-    if (response.status === 200) {
-      const text = await response.text()
-      try {
-        const json = JSON.parse(text)
-        if (json.code === 200 && json.data) {
-          const authData: AuthData = json.data
-          if (authData.sourceScript && importUserApi) {
-            await importUserApi(authData.sourceScript)
-          }
-          return authData
-        }
-      } catch (e) {
-        if (text && importUserApi) {
-          await importUserApi(text)
-          const isPermanent = cleanToken.toLowerCase().startsWith('vip_')
-          return {
-            token: cleanToken,
-            allowDownload: isPermanent,
-            expireTime: isPermanent ? null : Date.now() + 15 * 86400 * 1000,
-            planType: isPermanent ? 'permanent' : '15days',
-          }
-        }
-      }
-    }
-    return null
-  } catch (err) {
-    console.error('鉴权网络异常:', err)
-    return null
-  }
-}
-
-const checkAppGuardBackground = async () => {
-  global.lx.isAuthorized = false
-  try {
-    const savedInfoStr = await AsyncStorage.getItem(AUTH_INFO_KEY)
-    if (savedInfoStr) {
-      const localAuth: AuthData = JSON.parse(savedInfoStr)
-      if (localAuth.expireTime && Date.now() > localAuth.expireTime) {
-        await AsyncStorage.removeItem(AUTH_INFO_KEY)
-      } else {
-        const latestAuth = await verifyAndLoadAuth(localAuth.token)
-        if (latestAuth) {
-          global.lx.userPermissions = latestAuth
-          global.lx.isAuthorized = true
-        }
-      }
-    }
-  } catch (e) {
-    console.error('读取本地 Token 失败:', e)
-  }
-}
+// 鉴权与音源导入统一由 AppGuardModal 负责（卡密存的是纯 token，不再是旧版 JSON）。
+// 这里不再做重复的后台校验，避免旧格式解析失败卡住首页，或用旧规则覆盖下载权限。
 
 console.log('starting app...')
 listenLaunchEvent()
@@ -128,9 +57,6 @@ void Promise.all([getFontSize(), windowSizeTools.init()]).then(async([fontSize])
   initNavigation(async() => {
     await handleInit()
     if (!isInited) return
-
-    // 后台尝试读取 Token 并验证
-    await checkAppGuardBackground()
 
     // 无论是否授权，都正常推入 HomeScreen（未授权时由 HomeScreen 的 Modal 遮罩拦住并提供输入框）
     await navigations.pushHomeScreen().then(() => {

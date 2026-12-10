@@ -131,7 +131,12 @@ public class Lyric extends LyricPlayer {
   }
 
   public void showDesktopLyric(Bundle options, Promise promise) {
-    if (isShowLyricView) return;
+    if (isShowLyricView) {
+      // 已经显示时也要 resolve，否则 JS 端 await showDesktopLyricView() 会永久挂起，
+      // 后面的 setLyric / setLyricPlaying 都不会执行
+      promise.resolve(null);
+      return;
+    }
     if (lyricEvent == null) lyricEvent = new LyricEvent(reactAppContext);
     isShowLyricView = true;
     if (lyricView == null) lyricView = new LyricView(reactAppContext, lyricEvent);

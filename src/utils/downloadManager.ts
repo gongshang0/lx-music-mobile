@@ -1,6 +1,7 @@
 import RNFS from 'react-native-fs'
 import { PermissionsAndroid, Platform, Alert } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { refreshDownloadPermission } from '@/components/AppGuardModal'
 
 // 📁 用户自定义的下载文件夹（持久化保存）
 export const DOWNLOAD_DIR_KEY = '@lx_download_dir'
@@ -44,6 +45,8 @@ const requestStoragePermission = async (): Promise<boolean> => {
 }
 
 export const handleDownloadSong = async (songUrl: string, songName: string, singer: string, quality?: 'mp3' | 'flac') => {
+  // 🔄 先按服务端最新状态核对一次下载权限（每 6 小时最多一次，失败保留缓存）
+  await refreshDownloadPermission()
   // 🔒 1. 卡密下载权限强拦截（默认拒绝：只有明确 allowDownload===true 才放行）
   if (global.lx?.userPermissions?.allowDownload !== true) {
     Alert.alert(

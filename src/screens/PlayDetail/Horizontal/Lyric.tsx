@@ -122,19 +122,39 @@ export default () => {
   // }, [playMusicInfo])
 
   // const imgWidth = useMemo(() => layout.width * 0.75, [layout.width])
+
+  // 🎬 构造初始 scrollInfo：FlatList 初始渲染不一定触发 onScroll，
+  //    scrollInfoRef 为空会让 scrollTo 直接 no-op（歌词卡住要手动滑一下）
+  const ensureScrollInfo = useCallback(() => {
+    const info = listLayoutInfoRef.current
+    if (!info.viewportHeight) return
+    let contentHeight = info.spaceHeight * 2
+    for (const h of info.lineHeights) contentHeight += h || 0
+    if (!scrollInfoRef.current) {
+      scrollInfoRef.current = {
+        contentOffset: { x: 0, y: 0 },
+        contentSize: { width: 0, height: contentHeight },
+        layoutMeasurement: { width: 0, height: info.viewportHeight },
+      } as NativeSyntheticEvent<NativeScrollEvent>['nativeEvent']
+    } else {
+      scrollInfoRef.current.contentSize = { width: scrollInfoRef.current.contentSize.width, height: contentHeight }
+    }
+  }, [])
+
   const getLineOffset = useCallback((index: number): number | null => {
     if (index < 0) return null
-    const viewportHeight = scrollInfoRef.current?.layoutMeasurement.height || listLayoutInfoRef.current.viewportHeight
-    if (!viewportHeight) return null
+    ensureScrollInfo()
+    if (!scrollInfoRef.current) return null
     let offset = listLayoutInfoRef.current.spaceHeight
     for (let i = 0; i < index; i++) offset += listLayoutInfoRef.current.lineHeights[i] ?? 0
     offset += (listLayoutInfoRef.current.lineHeights[index] ?? 0) / 2
-    return offset - viewportHeight * 0.42
-  }, [])
+    return offset - scrollInfoRef.current.layoutMeasurement.height * 0.42
+  }, [ensureScrollInfo])
 
   const handleContainerLayout = useCallback(({ nativeEvent }: LayoutChangeEvent) => {
     listLayoutInfoRef.current.viewportHeight = nativeEvent.layout.height
-  }, [])
+    ensureScrollInfo()
+  }, [ensureScrollInfo])
 
   // 🎬 换行时 300ms 平滑滚动（对齐电脑版）
   const handleScrollToActive = (index = lineRef.current.line) => {
@@ -252,12 +272,14 @@ export default () => {
   const handleLineLayout = useCallback<LineProps['onLayout']>((lineNum, height) => {
     listLayoutInfoRef.current.lineHeights[lineNum] = height
     playLineRef.current?.updateLayoutInfo(listLayoutInfoRef.current)
-  }, [])
+    ensureScrollInfo()
+  }, [ensureScrollInfo])
 
   const handleSpaceLayout = useCallback(({ nativeEvent }: LayoutChangeEvent) => {
     listLayoutInfoRef.current.spaceHeight = nativeEvent.layout.height
     playLineRef.current?.updateLayoutInfo(listLayoutInfoRef.current)
-  }, [])
+    ensureScrollInfo()
+  }, [ensureScrollInfo])
 
   const handlePlayLine = useCallback((time: number) => {
     playLineRef.current?.setVisible(false)

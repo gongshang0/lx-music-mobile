@@ -56,8 +56,9 @@ export default forwardRef<SongRecognizeModalType>((_, ref) => {
 
   const handleRecognize = async() => {
     if (recognizing) return
-    if (!token.trim()) {
-      setError('请先填写识别服务的 API Token')
+    const directToAudd = api === 'https://api.audd.io/' || api.startsWith('https://api.audd.io')
+    if (directToAudd && !token.trim()) {
+      setError('直连 AudD 需要填 API Token；用默认代理可留空')
       return
     }
     setError('')
@@ -93,15 +94,15 @@ export default forwardRef<SongRecognizeModalType>((_, ref) => {
           <ScrollView keyboardShouldPersistTaps="handled">
             <Text style={[styles.title, { color: theme['c-font'] }]}>听歌识曲</Text>
             <Text style={[styles.desc, { color: theme['c-font-label'] }]}>
-              靠近声源，录 12 秒环境声音识别歌名。录音只用于本次识别。
+              靠近声源，录 12 秒环境声音识别歌名。默认走自建代理，无需填 Token；录音只用于本次识别。
             </Text>
 
-            <Text style={[styles.label, { color: theme['c-font-label'] }]}>识别服务 API Token</Text>
+            <Text style={[styles.label, { color: theme['c-font-label'] }]}>识别服务 API Token（直连 AudD 才需要）</Text>
             <TextInput
               style={[styles.input, { color: theme['c-font'], borderColor: theme['c-border-background'] }]}
               value={token}
               onChangeText={setToken}
-              placeholder="填入 AudD 等服务的 api_token"
+              placeholder="用默认代理可留空；直连 AudD 时填 api_token"
               placeholderTextColor={theme['c-font-label']}
               autoCapitalize="none"
               autoCorrect={false}

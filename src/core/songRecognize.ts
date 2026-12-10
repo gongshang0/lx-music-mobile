@@ -10,7 +10,8 @@ export interface RecognizeResult {
 
 const TOKEN_KEY = '@lx_song_recognize_token'
 const API_KEY = '@lx_song_recognize_api'
-export const DEFAULT_RECOGNIZE_API = 'https://api.audd.io/'
+export const DEFAULT_RECOGNIZE_API = 'https://lx-recognize.gongshangss.dpdns.org/recognize'
+export const AUDD_API = 'https://api.audd.io/'
 
 export const getRecognizeConfig = async(): Promise<{ token: string, api: string }> => {
   const [token, api] = await Promise.all([
@@ -58,13 +59,16 @@ interface AuddResponse {
  */
 export const recognizeSong = async(durationMs = 12000): Promise<RecognizeResult> => {
   const { token, api } = await getRecognizeConfig()
-  if (!token) throw new Error('请先填写识别服务的 API Token')
+  // 默认走自建 Worker 代理，密钥在服务端，App 不用填 token；
+  // 只有直连 AudD 时才需要手机端提供 token
+  const directToAudd = api === AUDD_API || api.startsWith('https://api.audd.io')
+  if (directToAudd && !token) throw new Error('直连 AudD 需要填 API Token；用默认代理可留空')
   if (!await requestMicPermission()) throw new Error('未获得麦克风权限，无法识曲')
 
   const uri = await recordSample(durationMs)
 
   const form = new FormData()
-  form.append('api_token', token)
+  if (directToAudd) form.append('api_token', token)
   form.append('file', { uri, name: 'sample.wav', type: 'audio/wav' } as any)
   form.append('return', 'title,artist,album')
 

@@ -19,6 +19,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { importUserApi, setUserApi, removeUserApi } from '@/core/userApi'
 import { updateSetting } from '@/core/common'
 import { state as userApiState } from '@/store/userApi'
+import settingState from '@/store/setting/state'
 import { compareVer } from '@/utils'
 import { aesDecrypt } from '@/utils/nativeModules/crypto'
 
@@ -28,6 +29,9 @@ const DEVICE_ID_KEY = '@lx_app_device_id'
 const AUTH_VALID_UNTIL_KEY = '@lx_app_auth_valid_until'
 // 🔒 卡密下载权限缓存（服务端 /enc-source 响应头下发，供无权限卡密拦截下载）
 const USER_PERMISSIONS_KEY = '@lx_app_user_permissions'
+// 🔄 下载权限最近一次向服务端核对的时间（默认 6 小时，避免卡密被撤权后长期本地放行）
+const PERM_CHECK_KEY = '@lx_app_user_permissions_check'
+const PERM_CHECK_INTERVAL = 6 * 3600 * 1000
 // 🔄 音源版本轮询：版本变了才触发重新激活（即使还在免重验窗口内）
 const SOURCE_VER_KEY = '@lx_app_source_ver'
 const SOURCE_VER_CHECK_KEY = '@lx_app_source_ver_check'
@@ -78,6 +82,7 @@ export const clearAuth = async (): Promise<void> => {
       SOURCE_VER_KEY,
       SOURCE_VER_CHECK_KEY,
       USER_PERMISSIONS_KEY,
+      PERM_CHECK_KEY,
     ])
   } catch (e) {
     console.error('清除授权缓存失败:', e)
@@ -115,6 +120,41 @@ const restoreUserPermissions = async () => {
     allowDownload: false,
     planType: 'unknown',
     expireTime: null,
+  }
+}
+
+/**
+ * 🔄 下载前核对服务端权限：最多每 6 小时一次轻量请求，只读响应头。
+ * 这样 D1 里 allow_download 被撤销时，客户端不会一直用旧缓存放行下载。
+ * 网络失败时保留缓存值（离线场景不打断已授权用户）。
+ */
+export const refreshDownloadPermission = async (force = false): Promise<void> => {
+  try {
+    const nextCheckAt = await AsyncStorage.getItem(PERM_CHECK_KEY)
+    if (!force && nextCheckAt && Date.now() < Number(nextCheckAt)) return
+    const token = await AsyncStorage.getItem(AUTH_INFO_KEY)
+    if (!token) return // 未激活：保持默认拒绝
+
+    const deviceId = await getDeviceId()
+    const response = await fetchWithTimeout(
+      `${AUTH_HOSTS[0]}${ENC_SOURCE_PATH}?token=${encodeURIComponent(token)}&device=${encodeURIComponent(deviceId)}&line=1`,
+    )
+    // 无论服务端状态如何都记一次，避免失败时每次下载都发请求
+    await AsyncStorage.setItem(PERM_CHECK_KEY, String(Date.now() + PERM_CHECK_INTERVAL))
+    if (response.status !== 200) return
+
+    const allow = response.headers.get('X-Allow-Download')
+    if (allow == null) return
+    const expMs = Date.parse(response.headers.get('X-Card-Expires-At') || '')
+    const permissions = {
+      allowDownload: allow === '1',
+      planType: response.headers.get('X-Plan-Type') || 'unknown',
+      expireTime: Number.isFinite(expMs) ? expMs : null,
+    }
+    await AsyncStorage.setItem(USER_PERMISSIONS_KEY, JSON.stringify(permissions))
+    global.lx.userPermissions = permissions
+  } catch (e) {
+    // 保持缓存值，下次下载再试
   }
 }
 
@@ -287,6 +327,7 @@ export const AppGuardModal: React.FC = () => {
         }
         await AsyncStorage.setItem(USER_PERMISSIONS_KEY, JSON.stringify(permissions))
         global.lx.userPermissions = permissions
+        await AsyncStorage.setItem(PERM_CHECK_KEY, String(Date.now() + PERM_CHECK_INTERVAL))
         await AsyncStorage.setItem(SOURCE_VER_CHECK_KEY, String(Date.now() + SOURCE_VER_CHECK_INTERVAL))
       } catch (e) {
         console.error('写入授权缓存失败:', e)
@@ -311,14 +352,18 @@ export const AppGuardModal: React.FC = () => {
       } catch (e) {
         console.error('旧音源条目清理失败(忽略):', e)
       }
-      // 🎯 默认音源 = 线路1（酷我单版，稳定）
-      try {
-        await setUserApi(line1Id)
-        // 同步设置页勾选状态，避免用户看着"没选中"还要手动确认
-        updateSetting({ 'common.apiSource': line1Id })
-        requestAnimationFrame(() => { global.state_event.apiSourceUpdated(line1Id) })
-      } catch (e) {
-        console.error('默认音源设置失败(忽略):', e)
+      // 🎯 首次激活默认线路1；重新激活（如音源版本更新）保留用户当前选的线路，
+      //    避免用户手动选的线路2被自动切回线路1
+      const currentSource = settingState.setting['common.apiSource']
+      if (currentSource !== line1Id && currentSource !== line2Id) {
+        try {
+          await setUserApi(line1Id)
+          // 同步设置页勾选状态，避免用户看着"没选中"还要手动确认
+          updateSetting({ 'common.apiSource': line1Id })
+          requestAnimationFrame(() => { global.state_event.apiSourceUpdated(line1Id) })
+        } catch (e) {
+          console.error('默认音源设置失败(忽略):', e)
+        }
       }
       await saveAuthCache()
       // 🌙 线路2 后台收尾：落定后统一清理旧条目；失败不打扰用户，等下次激活/版本轮询自动重试
@@ -353,12 +398,15 @@ export const AppGuardModal: React.FC = () => {
       } catch (e) {
         console.error('旧音源条目清理失败(忽略):', e)
       }
-      try {
-        await setUserApi(line2Id)
-        updateSetting({ 'common.apiSource': line2Id })
-        requestAnimationFrame(() => { global.state_event.apiSourceUpdated(line2Id) })
-      } catch (e) {
-        console.error('默认音源设置失败(忽略):', e)
+      const currentSource = settingState.setting['common.apiSource']
+      if (currentSource !== line1Id && currentSource !== line2Id) {
+        try {
+          await setUserApi(line2Id)
+          updateSetting({ 'common.apiSource': line2Id })
+          requestAnimationFrame(() => { global.state_event.apiSourceUpdated(line2Id) })
+        } catch (e) {
+          console.error('默认音源设置失败(忽略):', e)
+        }
       }
       await saveAuthCache()
       return true
