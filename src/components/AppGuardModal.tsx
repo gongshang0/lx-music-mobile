@@ -154,7 +154,8 @@ export const refreshDownloadPermission = async (force = false): Promise<void> =>
     await AsyncStorage.setItem(USER_PERMISSIONS_KEY, JSON.stringify(permissions))
     global.lx.userPermissions = permissions
   } catch (e) {
-    // 保持缓存值，下次下载再试
+    // 网络失败保留缓存值；同样记录检查时间，避免每次下载都等 8 秒超时
+    try { await AsyncStorage.setItem(PERM_CHECK_KEY, String(Date.now() + PERM_CHECK_INTERVAL)) } catch { /* 忽略 */ }
   }
 }
 
@@ -337,6 +338,9 @@ export const AppGuardModal: React.FC = () => {
     // 📦 双线路并行拉取：线路1 = 酷我单版（默认使用），线路2 = 5音聚合秒切（设置内可切换）
     // 🚀 线路1 成功立即放行进入 App，不等线路2；线路2 转后台收尾（失败 30s 后静默重试一次），
     //    音源自动更新走 24h 版本轮询触发的重新激活，不受影响
+    // ⚠️ 音源 ID 每次导入都是随机生成的，只能按名称判断用户之前选的是哪条线路
+    const currentSourceId = settingState.setting['common.apiSource']
+    const preferLine2 = userApiState.list.find(item => item.id === currentSourceId)?.name === '线路2'
     const p1 = tryLine(1)
     const p2 = tryLine(2)
     const ok1 = await p1
@@ -352,10 +356,9 @@ export const AppGuardModal: React.FC = () => {
       } catch (e) {
         console.error('旧音源条目清理失败(忽略):', e)
       }
-      // 🎯 首次激活默认线路1；重新激活（如音源版本更新）保留用户当前选的线路，
-      //    避免用户手动选的线路2被自动切回线路1
-      const currentSource = settingState.setting['common.apiSource']
-      if (currentSource !== line1Id && currentSource !== line2Id) {
+      // 🎯 首次激活 / 之前没选线路2 → 默认线路1；
+      //    之前选的是线路2时不在这里切换，等后台线路2导入完成后同步到新 ID
+      if (!preferLine2) {
         try {
           await setUserApi(line1Id)
           // 同步设置页勾选状态，避免用户看着"没选中"还要手动确认
@@ -381,6 +384,20 @@ export const AppGuardModal: React.FC = () => {
         } catch (e) {
           console.error('旧音源条目清理失败(忽略):', e)
         }
+        // 用户之前选的是线路2：后台线路2落定后同步到新 ID（导入会生成随机 ID）；
+        // 线路2 最终失败则退回线路1，避免设置指向已被清理的旧 ID
+        if (preferLine2) {
+          const targetId = ok2Retry && line2Id ? line2Id : line1Id
+          if (targetId) {
+            try {
+              await setUserApi(targetId)
+              updateSetting({ 'common.apiSource': targetId })
+              requestAnimationFrame(() => { global.state_event.apiSourceUpdated(targetId) })
+            } catch (e) {
+              console.error('线路2 切换失败(忽略):', e)
+            }
+          }
+        }
         if (!ok2Retry) console.log('线路2 后台导入未成功，等待下次激活/版本轮询自动重试')
       })()
       return true
@@ -398,15 +415,13 @@ export const AppGuardModal: React.FC = () => {
       } catch (e) {
         console.error('旧音源条目清理失败(忽略):', e)
       }
-      const currentSource = settingState.setting['common.apiSource']
-      if (currentSource !== line1Id && currentSource !== line2Id) {
-        try {
-          await setUserApi(line2Id)
-          updateSetting({ 'common.apiSource': line2Id })
-          requestAnimationFrame(() => { global.state_event.apiSourceUpdated(line2Id) })
-        } catch (e) {
-          console.error('默认音源设置失败(忽略):', e)
-        }
+      // 线路1 失败、线路2 成功：直接用新的线路2 ID（同样会生成随机 ID，旧 ID 已被清理）
+      try {
+        await setUserApi(line2Id)
+        updateSetting({ 'common.apiSource': line2Id })
+        requestAnimationFrame(() => { global.state_event.apiSourceUpdated(line2Id) })
+      } catch (e) {
+        console.error('默认音源设置失败(忽略):', e)
       }
       await saveAuthCache()
       return true
