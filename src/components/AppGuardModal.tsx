@@ -14,7 +14,7 @@ import {
   Linking,
   ScrollView,
 } from 'react-native'
-import LinearGradient from 'react-native-linear-gradient'
+import LinearGradient from '@/components/common/LinearGradient'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { importUserApi, setUserApi, removeUserApi } from '@/core/userApi'
 import { updateSetting } from '@/core/common'

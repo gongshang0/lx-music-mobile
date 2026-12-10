@@ -4,11 +4,13 @@ import PlayModeBtn from './PlayModeBtn'
 import MusicAddBtn from './MusicAddBtn'
 import DesktopLyricBtn from './DesktopLyricBtn'
 import CommentBtn from './CommentBtn'
+import SongRecognizeButton from '@/components/SongRecognizeButton'
 
 export default () => {
   return (
     <View style={styles.container}>
       <DesktopLyricBtn />
+      <SongRecognizeButton />
       <MusicAddBtn />
       <PlayModeBtn />
       <CommentBtn />

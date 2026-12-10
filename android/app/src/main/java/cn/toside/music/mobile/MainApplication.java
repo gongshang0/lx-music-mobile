@@ -9,6 +9,7 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint;
 import com.reactnativenavigation.react.NavigationReactNativeHost;
 import java.util.List;
 
+import com.gongshang.lxmusic.mobile.audio.AudioPackage;
 import com.gongshang.lxmusic.mobile.cache.CachePackage;
 import com.gongshang.lxmusic.mobile.crypto.CryptoPackage;
 import com.gongshang.lxmusic.mobile.lyric.LyricPackage;
@@ -31,6 +32,7 @@ public class MainApplication extends NavigationApplication {
           // Packages that cannot be autolinked yet can be added manually here, for example:
           // packages.add(new MyReactNativePackage());
           packages.add(new CachePackage());
+          packages.add(new AudioPackage());
           packages.add(new LyricPackage());
           packages.add(new UtilsPackage());
           packages.add(new CryptoPackage());

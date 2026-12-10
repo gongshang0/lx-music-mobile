@@ -3,11 +3,13 @@ import { View } from 'react-native'
 import PlayModeBtn from './PlayModeBtn'
 import MusicAddBtn from './MusicAddBtn'
 import TimeoutExitBtn from './TimeoutExitBtn'
+import SongRecognizeButton from '@/components/SongRecognizeButton'
 
 export default () => {
   return (
     <View style={styles.container}>
       <TimeoutExitBtn />
+      <SongRecognizeButton />
       <MusicAddBtn />
       <PlayModeBtn />
     </View>
